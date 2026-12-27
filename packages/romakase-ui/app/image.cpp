@@ -57,10 +57,16 @@ static bool decode_webp(const std::vector<uint8_t>& bytes, DecodedImage& out, in
     return ptr != nullptr;
 }
 
-static bool decode_png(const std::vector<uint8_t>& bytes, DecodedImage& out) {
+static bool decode_png(const std::vector<uint8_t>& bytes, DecodedImage& out, int max_dim) {
     png_image img{};
     img.version = PNG_IMAGE_VERSION;
     if (!png_image_begin_read_from_memory(&img, bytes.data(), bytes.size())) return false;
+    // Bound the temporary full-resolution decode for thumbnails. An encoded
+    // PNG's file size alone says very little about its memory requirements.
+    if (max_dim > 0 && uint64_t(img.width)*img.height > 16u*1024*1024) {
+        png_image_free(&img);
+        return false;
+    }
     img.format = PNG_FORMAT_RGBA;
     out.width = static_cast<int>(img.width);
     out.height = static_cast<int>(img.height);
@@ -117,7 +123,7 @@ static bool decode_jpeg(const std::vector<uint8_t>& bytes, DecodedImage& out, in
 
     int w = static_cast<int>(cinfo.output_width);
     int h = static_cast<int>(cinfo.output_height);
-    if (w <= 0 || h <= 0) {
+    if (w <= 0 || h <= 0 || (max_dim > 0 && uint64_t(w)*h > 16u*1024*1024)) {
         jpeg_destroy_decompress(&cinfo);
         return false;
     }
@@ -155,6 +161,26 @@ static bool decode_jpeg(const std::vector<uint8_t>& bytes, DecodedImage& out, in
     return true;
 }
 
+// WebP scales during decode. PNG and the coarse JPEG DCT reductions can
+// leave oversized images in the upload queue. Sample pixel centres into a
+// fresh allocation so the source capacity is released on the worker thread.
+static void limit_size(DecodedImage& img, int limit) {
+    const int span = std::max(img.width, img.height);
+    if (limit <= 0 || span <= limit) return;
+    const int w = std::max<int64_t>(1, int64_t(img.width)*limit/span);
+    const int h = std::max<int64_t>(1, int64_t(img.height)*limit/span);
+    std::vector<uint8_t> pixels(size_t(w)*h*4);
+    std::vector<size_t> columns(w);
+    for (int x = 0; x < w; ++x) columns[x] = (2LL*x+1)*img.width/(2LL*w);
+    for (int y = 0; y < h; ++y) {
+        const size_t row = (2LL*y+1)*img.height/(2LL*h);
+        const auto* src = img.rgba.data()+4*row*img.width;
+        auto* dst = pixels.data()+4*size_t(y)*w;
+        for (int x = 0; x < w; ++x) std::memcpy(dst+4*x,src+4*columns[x],4);
+    }
+    img = {w, h, std::move(pixels)};
+}
+
 bool decode_image_file(const std::string& path, DecodedImage& out, int max_dim) {
     std::vector<uint8_t> bytes;
     if (!read_file_bytes(path, bytes) || bytes.size() < 12) return false;
@@ -163,12 +189,12 @@ bool decode_image_file(const std::string& path, DecodedImage& out, int max_dim) 
         return decode_webp(bytes, out, max_dim);
     }
     if (bytes[0] == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') {
-        return decode_png(bytes, out);
-    }
-    if (bytes[0] == 0xFF && bytes[1] == 0xD8) {
-        return decode_jpeg(bytes, out, max_dim);
-    }
-    return false;
+        if (!decode_png(bytes, out, max_dim)) return false;
+    } else if (bytes[0] == 0xFF && bytes[1] == 0xD8) {
+        if (!decode_jpeg(bytes, out, max_dim)) return false;
+    } else return false;
+    limit_size(out, max_dim);
+    return true;
 }
 
 bool write_png_rgba(const std::string& path, int width, int height, const uint8_t* rgba, bool flip_y) {
