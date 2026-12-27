@@ -457,13 +457,6 @@ int main(int, char** argv) {
     }
     fs::remove_all(second);
 
-    write(paths.conf_path, "ui.welcome=done\n");
-    {
-        Launcher l(paths);
-        l.press("start up a down a a");
-        check("the developer mode keeps the device awake", has(read(paths.conf_path), "system.nosleep=1\n"));
-    }
-
     // An Omarchy desktop session skips the appliance setup and has no
     // system management pages. The last group is just Quit launcher.
     {
@@ -503,6 +496,13 @@ int main(int, char** argv) {
         Launcher controller(desktop);
         controller.press("start up a");
         check("desktop quits straight from the System group", !controller.ui.update(controller.now + 0.05, 0.05, {Action::Accept}, true, 1, nullptr));
+    }
+
+    write(paths.conf_path, "ui.welcome=done\n");
+    {
+        Launcher l(paths);
+        l.press("start up a down a a");
+        check("the developer mode keeps the device awake", has(read(paths.conf_path), "system.nosleep=1\n"));
     }
 
     // The home screen and the menu. The systems are Continue Playing, Romakase and Super Nintendo.
