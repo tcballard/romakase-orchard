@@ -483,6 +483,10 @@ void RomakaseUi::build_menu_rows() {
                        row == Kind::Access || row == Kind::Update || row == Kind::Developer ||
                        row == Kind::Reboot || row == Kind::Poweroff;
             });
+            // Keep the desktop exit in reach when upstream adds System settings.
+            // Restricted profiles without Quit must stay that way.
+            const auto quit = std::find(group.rows.begin(), group.rows.end(), Kind::Quit);
+            if (quit != group.rows.end()) std::rotate(group.rows.begin(), quit, quit + 1);
         }
         std::erase_if(menu_groups_, [](const MenuGroup& group) { return group.rows.empty(); });
     }
