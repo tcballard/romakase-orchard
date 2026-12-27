@@ -75,6 +75,7 @@ struct GameEntry {
     int play_count = 0;
     bool favorite = false;
     bool kids = false; // kids mode shows this game
+    std::string box_path; // dedicated box art, if available alongside a screenshot
 };
 
 struct SystemLibrary {

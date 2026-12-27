@@ -1,4 +1,5 @@
 #include "core_input.hpp"
+#include "cover_shelf.hpp"
 #include <cstdio>
 #include <cstdlib>
 
@@ -76,6 +77,41 @@ int main() {
     finger(SDL_FINGERUP, 7, 300, 400);
     library.poll(3.6, actions);
     CHECK(!library.touch.take_gesture().kind);
+
+    // Drag tracks the held contact even when there is no new motion this frame.
+    library.touch.resize(2048,1536);
+    finger(SDL_FINGERDOWN, 8, 920, 800);
+    finger(SDL_FINGERMOTION, 8, 610, 800);
+    library.poll(4, actions);
+    auto drag = library.touch.take_gesture();
+    CHECK(drag.kind == TouchGesture::Drag && std::abs(drag.dx+310) < .1f);
+    CHECK(library.touch.take_gesture().kind == TouchGesture::Drag);
+    finger(SDL_FINGERUP, 8, 490, 800);
+    library.poll(5, actions);
+    auto released = library.touch.take_gesture();
+    CHECK(released.kind == TouchGesture::SwipeLeft && std::abs(released.dx+430) < .1f);
+    CHECK(!library.touch.take_gesture().kind);
+    CoverShelf shelf;
+    auto g = shelf.layout(1440,26,0);
+    CHECK(g.columns == 4 && g.rows == 1 && g.destination(0,430) == 0);
+    CHECK(g.destination(0,released.dx) == 1 && g.destination(0,-700) == 2);
+    CHECK(g.drag(-g.pitch) == 1 && g.drag(g.pitch) == 0);
+    shelf.grid = true;
+    g = shelf.layout(1440,26,8);
+    CHECK(g.first == 4 && g.item(4,0) == 8 && g.item(7,1) == 15);
+    CHECK(g.destination(8,-180) == 16 && g.destination(23,-180) == 25);
+    for (bool grid : {false,true}) {
+        shelf.grid = grid;
+        for (float w : {1080.f,1440.f,1920.f,2560.f}) {
+            for (int n=1; n<=50; ++n) for (int i=0; i<n; ++i) {
+                auto layout = shelf.layout(w,n,i);
+                int occurrences = 0;
+                for (int c=layout.first; c<layout.first+layout.columns; ++c)
+                    for (int r=0; r<layout.rows; ++r) occurrences += layout.item(c,r) == i;
+                CHECK(occurrences == 1);
+            }
+        }
+    }
 
     PlayerConfig cfg;
     cfg.system_id = "gba";

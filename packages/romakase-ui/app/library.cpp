@@ -123,7 +123,8 @@ static void parse_gamelist_xml(const std::string& xml_path, std::unordered_map<s
 // Single-pass index of game art per system. The launcher shows art in a wide frame, so captures win over box art.
 // O(files) instead of O(games * 20 stat calls).
 static std::unordered_map<std::string, std::string> build_cover_index(
-    const std::string& media_dir, const std::string& sys_id) {
+    const std::string& media_dir, const std::string& sys_id,
+    std::unordered_map<std::string, std::string>& boxes) {
     static const char* kBuckets[] = {"screenshots", "titlescreens", "miximages", "fanart", "covers"};
     std::unordered_map<std::string, std::pair<int, std::string>> best;
     std::error_code ec;
@@ -148,6 +149,11 @@ static std::unordered_map<std::string, std::string> build_cover_index(
             if (er < 0) continue;
             int rank = b * 4 + er;
             std::string stem = p.stem().string();
+            if (b == 4) {
+                auto it = boxes.find(stem);
+                if (it == boxes.end() || er < ext_rank(to_lower(fs::path(it->second).extension().string())))
+                    boxes[stem] = p.string();
+            }
             auto it = best.find(stem);
             if (it == best.end() || rank < it->second.first) {
                 best[stem] = {rank, p.string()};
@@ -213,7 +219,8 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
         parse_gamelist_xml((fs::path(paths.esde_gamelists_dir) / def.id / "gamelist.xml").string(), xml_meta);
         if (!card_dir.empty()) parse_gamelist_xml((card_dir / "gamelist.xml").string(), xml_meta);
         parse_gamelist_xml((sys_dir / "gamelist.xml").string(), xml_meta);
-        auto cover_index = build_cover_index(paths.media_dir, def.id);
+        std::unordered_map<std::string, std::string> boxes;
+        auto cover_index = build_cover_index(paths.media_dir, def.id, boxes);
 
         SystemLibrary lib;
         lib.def = def;
@@ -252,6 +259,7 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             if (auto cit = cover_index.find(stem); cit != cover_index.end()) {
                 g.cover_path = cit->second;
             }
+            if (auto box = boxes.find(stem); box != boxes.end()) g.box_path = box->second;
             lib.games.push_back(std::move(g));
         }
 

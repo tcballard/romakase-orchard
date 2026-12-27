@@ -2,6 +2,7 @@
 
 #include "audio.hpp"
 #include "community.hpp"
+#include "cover_shelf.hpp"
 #include "config.hpp"
 #include "font.hpp"
 #include "gl_renderer.hpp"
@@ -234,6 +235,10 @@ private:
         float x, y, w, h;
         std::function<Action()> action;
     };
+    CoverShelf shelf_;
+    void render_shelf();
+    void preload_shelf();
+    Action shelf_gesture(TouchGesture t);
     bool touch_ui_ = false;
     std::vector<TapTarget> targets_;
     void touch_button(float x, float y, float w, const char* text, Action action, bool primary = false);

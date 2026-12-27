@@ -474,6 +474,14 @@ int main(int, char** argv) {
         desktop.roms_dir = data / "desktop-roms";
         desktop.card_roms_dir.clear();
         write(data / "desktop-roms/gba/Pad.gba", "x");
+        desktop.media_dir = data / "desktop-media";
+        write(data / "desktop-media/gba/screenshots/Pad.png", "screenshot");
+        write(data / "desktop-media/gba/covers/Pad.jpg", "box");
+        write(data / "desktop-media/gba/covers/Pad.webp", "preferred box");
+        auto indexed = rk::scan_library(desktop, rk::UserState{});
+        check("box art and screenshot can coexist", indexed.size() == 1 && indexed[0].games.size() == 1 &&
+              indexed[0].games[0].cover_path.ends_with("screenshots/Pad.png") &&
+              indexed[0].games[0].box_path.ends_with("covers/Pad.webp"));
         Launcher l(desktop);
         l.ui.open_picker();
         check("desktop starts the only game on the first tap", l.press("a") == "gba/Pad.gba ");
@@ -660,7 +668,7 @@ CPP
 
 read -ra flags < <(pkg-config --cflags --libs sdl2 freetype2 libwebp libpng libjpeg sndfile libcrypto)
 jobs=()
-for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,power_button,process,qr,system_update,ui,ui_community,ui_home,ui_menu,ui_profiles,volume_osd,webdrop_auth}.cpp; do
+for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,power_button,process,qr,system_update,ui,ui_community,ui_home,ui_menu,ui_shelf,ui_profiles,volume_osd,webdrop_auth}.cpp; do
   "${CXX:-g++}" -std=c++20 -O1 -Wall -Wextra -Wno-unused-parameter -I"$APP" "${flags[@]}" -c -o "$TMP/$(basename "$src" .cpp).o" "$src" &
   jobs+=($!)
 done

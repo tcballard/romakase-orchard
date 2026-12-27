@@ -49,11 +49,34 @@ With a single profile the desktop opens the library by default. Tap a profile ca
 - Touch controls are on by default. Use **Hide** in a game to leave only **Pad** and **Menu** at the top. Tap **Pad** to restore the buttons. This choice lasts for that game session.
 - Launch with `--hidden` to start games with the pad hidden. Use `--controller` for no overlay anywhere, or `--touch` to enable it explicitly. These flags come first. You can also set `ROMAKASE_TOUCH=1`, `hidden` or `0`.
 - Slide between D-pad directions for diagonals. Hold direction with one finger and press A, B or a shoulder with another. Virtual Select and Start go straight to the game. Touch does not trigger physical controller shortcuts.
-- Swipe horizontally to change systems and vertically to move through games. Tap a title to select it, then its artwork, the selected row or **Play** to launch. Tap the heart to change favourites. A drag, a long hold or a second simultaneous finger cancels a tap.
+- Drag left or right across the covers to browse. Tap a cover to feature it. Tap the featured image, selected cover or **Play** to launch. Tap **Grid** for two rows per page, swipe horizontally to page, or tap the arrows next to the counter. Tap a grid cover to return to its feature view. Swipe the system heading or tap its arrows to change systems. Tap the heart to change favourites. A drag, a long hold or a second simultaneous finger cancels a tap.
 - Tap **Search**, type on the keyboard and tap a result or its preview to play. Tap **Close** to dismiss search. Menu groups, settings rows, profile cards, avatars, name keys, kids lists and PIN keys respond directly. Use **Back** to leave a page and **Library** to close the menu. Profile management lets you focus a different profile before switching or editing it.
 - In the pause menu, tap a slot thumbnail to select it. Tap **Save state** or **Load state** to focus that action, then tap the focused row to commit. A thumbnail alone never writes or loads a state. Swipe left or right on a focused state action to reach more slots. Tap **Resume** to continue. In core options, swipe vertically to move through the list, tap a row to cycle its value or swipe horizontally to adjust it.
 - The landscape controls use a reusable 576 × 384 RGBA texture (864 KiB before driver overhead). The player creates it on first use. The bezel follows the actual game viewport. Controller-only mode skips both.
 - The pad is digital and controls player one. Four-button systems use the RetroPad diamond. N64 analogue input, computer keyboards and external LÖVE or b2d games do not have a dedicated touch layout.
+
+## Cover library
+
+Use the same filenames and folders as the upstream media scanner. For example, alongside `roms/gba/Afterglow.gba`, use `media/gba/covers/Afterglow.png` for box art and `media/gba/screenshots/Afterglow.png` for a wide backdrop. WebP, PNG, JPG and JPEG are supported. Portrait art is fitted in full. A screenshot can double as a labelled cover and missing artwork falls back to the system scene. Artwork is local and requires no scraping service. Rescan after adding games.
+
+The shelf is the default touch view. Start directly in the grid with `ROMAKASE_LIBRARY=grid romakase-a`. Set `ROMAKASE_LIBRARY=classic` for the previous touch list. The controller-only launch still uses the upstream list. Favourites, restrictions, search, saves and play history use the existing profile and game records.
+
+To reproduce the preview on a Linux host after building, run `./omarchy-a/preview-library.py out/preview` with Python 3 and PyYAML. The script uses existing game metadata, scenes and screenshots under games/ and games-b2d/. It creates temporary, non-playable entries, invokes the compiled screenshot mode and removes the temporary home. This is a UI test only. These games are not added to the ARM64 archive.
+
+## Tracking upstream
+
+The shared branch keeps normal Git ancestry. From a clean local checkout of the Orchard branch, fetch and test the proposed combination before deciding whether to integrate it. This check uses committed files only and does not move the branch or update the index.
+
+```sh
+git fetch --no-tags https://github.com/bjarneo/romakase.git refs/heads/main:refs/remotes/upstream/main
+./omarchy-a/check-upstream.sh upstream/main
+```
+
+For a full review, make a disposable branch from the Orchard tip and merge the fetched ref there. Run the build, cover size test, launcher checks, installer test and SDL journeys on the result. Keep shared history intact when bringing an approved merge back. Avoid rebasing the published PR.
+
+- The layout and touch rendering live in `cover_shelf.hpp` and `ui_shelf.cpp`. The shared launcher still owns selection and launch policy. The scanner indexes alternate box art without replacing its normal screenshot choice.
+- The image dimension patch and `scripts/test-cover-size.sh` are a standalone change. Apply that commit to a fresh branch based on upstream for an independent review. The shelf also depends on the earlier touch integration, so its commit alone is not a standalone port.
+- The integration check detects textual conflicts. Compare the classic and shelf views and exercise the real launcher after each update for behavioural regressions.
 
 ## Games and saves
 
@@ -72,7 +95,7 @@ Saves, states, screenshots and BIOS files have their own subdirectories in the d
 
 The 2048 × 1536 output occupies 12 MiB per RGBA8 surface. Three such surfaces cost 36 MiB before compositor buffers. A single complete write at 60 Hz is 720 MiB/s of logical pixel traffic. These are dimensions and arithmetic, not measured RAM or bus usage. A 240 × 160 RGBA8 frame is only 150 KiB. Profile scaling, blending and the compositor alongside core CPU use. Keep sharp scaling, no rewind and zero run-ahead for first tests. The 64 ms audio target needs a game with sound.
 
-Each 1536 × 1024 scene used to stay pinned at 6 MiB. On desktop the scene decode now tops out at 1152 × 768 (3.375 MiB) for that aspect ratio. The texture cache targets 48 MiB and trims unpinned artwork to six when possible. Current-frame textures can temporarily exceed the target. Font atlases, decode buffers, large user PNGs, emulator memory, save-state scratch and the waiting launcher are separate. Check both processes and system MemAvailable on the device. Avoid enabling heavy filters or extra emulation frames until measured.
+Each 1536 × 1024 scene used to stay pinned at 6 MiB. On desktop the scene decode now tops out at 1152 × 768 (3.375 MiB) for that aspect ratio. The texture cache targets 48 MiB and trims unpinned artwork to six when possible. Current-frame textures can temporarily exceed the target. At 4:3 the grid requests eight cards at rest. Thumbnails use a 1024-pixel long edge cap before upload. A capped PNG decode or a JPEG after its initial decoder reduction that would exceed 16 megapixels falls back to system artwork. Font atlases, decode buffers, large user PNGs, emulator memory, save-state scratch and the waiting launcher are separate. Check both processes and system MemAvailable on the device. Avoid enabling heavy filters or extra emulation frames until measured.
 
 | System | First choice | What to compare on the tablet |
 | --- | --- | --- |
@@ -125,7 +148,7 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy ROMAKASE_PLAY_HEADLESS=1 \
   ./romakase-a --test-pad --size 1024x768
 ```
 
-For the full-resolution software test on a native Linux development host with Mesa offscreen rendering, run `./omarchy-a/test-play.sh` from the repository root. It uses temporary data, renders 60 frames, saves and reloads a slot, and checks both PNG sizes. `./omarchy-a/test-journey.sh` uses a temporary SDL test shim, a clean home and simulated touches to favourite Pad, search, launch, open core options, select the second slot, save, load and exit. It requires GNU timeout, pkg-config, the C++ compiler and a working SDL2 offscreen backend. Run `./scripts/test-kids.sh` for launcher and profile regressions.
+For the full-resolution software test on a native Linux development host with Mesa offscreen rendering, run `./omarchy-a/test-play.sh` from the repository root. It uses temporary data, renders 60 frames, saves and reloads a slot, and checks both PNG sizes. `./omarchy-a/test-journey.sh` uses a temporary SDL test shim, a clean home and simulated touches to favourite Pad, search, launch, open core options, select the second slot, save, load and exit. A second journey browses 12 copies of the diagnostic, swipes to page two and checks that the tenth cartridge owns the saved state. It requires GNU timeout, pkg-config, the C++ compiler and a working SDL2 offscreen backend. Run `./scripts/test-kids.sh` for launcher and profile regressions.
 
 ## Hardware acceptance
 

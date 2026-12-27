@@ -113,6 +113,18 @@ uint16_t TouchPad::read_pad() {
     return result;
 }
 
+TouchGesture TouchPad::take_gesture() {
+    const auto released = gesture_;
+    gesture_ = {};
+    if (released.kind || mode_ != Mode::Library) return released;
+    for (const auto& f : fingers_) {
+        if (f.active && f.content && f.dragged && f.began >= 0)
+            return {TouchGesture::Drag, f.start_x-std::max(0.f,width_-2560.f)/2,
+                    f.start_y-(height_-1080.f)/2, f.dx, f.dy};
+    }
+    return {};
+}
+
 bool TouchPad::handle(const SDL_Event& e, double now, bool& menu) {
     if (!enabled_) return false;
     if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_DIDENTERBACKGROUND ||
@@ -143,16 +155,21 @@ bool TouchPad::handle(const SDL_Event& e, double now, bool& menu) {
     if (f->content && !press) {
         const float dx = x - f->start_x, dy = y - f->start_y;
         const float ax = std::abs(dx), ay = std::abs(dy);
+        f->dx = dx;
+        f->dy = dy;
         f->dragged |= std::max(ax, ay) > 24;
         if (e.type != SDL_FINGERUP) return true;
-        if (now - f->began < 0.65 && !gesture_.kind) {
+        if (f->began >= 0 && !gesture_.kind &&
+            (now-f->began < .65 || (mode_ == Mode::Library && f->dragged))) {
             using G = TouchGesture;
             if (!f->dragged) {
                 gesture_ = {G::Tap, x - std::max(0.f, width_ - 2560.f) / 2, y - (height_ - 1080.f) / 2};
             } else if (ax >= 96 && ax > ay * 1.6f) {
-                gesture_.kind = dx < 0 ? G::SwipeLeft : G::SwipeRight;
+                gesture_ = {dx < 0 ? G::SwipeLeft : G::SwipeRight,
+                            f->start_x-std::max(0.f,width_-2560.f)/2, f->start_y-(height_-1080.f)/2, dx, dy};
             } else if (ay >= 96 && ay > ax * 1.6f) {
-                gesture_.kind = dy < 0 ? G::SwipeUp : G::SwipeDown;
+                gesture_ = {dy < 0 ? G::SwipeUp : G::SwipeDown,
+                            f->start_x-std::max(0.f,width_-2560.f)/2, f->start_y-(height_-1080.f)/2, dx, dy};
             }
         }
         *f = {};

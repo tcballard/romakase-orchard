@@ -41,6 +41,7 @@ public:
 
     // Solid or rounded rectangle in virtual coordinates.
     void draw_rect(float x, float y, float w, float h, Color color, float radius = 0.0f);
+    void draw_fade(float x, float y, float w, float h, Color ink, float end_alpha, bool horizontal = false);
     void draw_rect_outline(float x, float y, float w, float h, float border, Color color);
 
     // Textured RGBA quad (e.g., monochrome logo tinted by color).

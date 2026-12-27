@@ -302,6 +302,7 @@ int main(int argc, char** argv) {
             int dw = req_w, dh = req_h;
             SDL_GL_GetDrawableSize(window, &dw, &dh);
             if (view_arg != "splash") {
+                renderer.begin_frame(dw, dh, ui.active_scheme().bg);
                 ui.preload_visible_sync();
                 // Settle initial animations.
                 std::vector<rk::Action> none;

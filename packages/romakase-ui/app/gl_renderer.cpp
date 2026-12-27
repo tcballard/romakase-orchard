@@ -773,6 +773,13 @@ void GlRenderer::draw_rect(float x, float y, float w, float h, Color color, floa
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+// A linear fade costs a single untextured quad in the current batch.
+void GlRenderer::draw_fade(float x, float y, float w, float h, Color ink, float end_alpha, bool horizontal) {
+    draw_rect(x,y,w,h,ink);
+    const auto end = batch_verts_.size();
+    batch_verts_[end-1].a = batch_verts_[end-(horizontal ? 3 : 2)].a = to_u8(end_alpha);
+}
+
 void GlRenderer::draw_rect_outline(float x, float y, float w, float h, float b, Color color) {
     draw_rect(x, y, w, b, color);
     draw_rect(x, y + h - b, w, b, color);

@@ -128,6 +128,10 @@ RomakaseUi::RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts,
       textures_(textures), audio_(audio) {
     const char* value = std::getenv("ROMAKASE_TOUCH");
     touch_ui_ = value && (std::string_view(value) == "1" || std::string_view(value) == "hidden");
+    const char* library = std::getenv("ROMAKASE_LIBRARY");
+    const std::string_view mode = library ? library : "";
+    shelf_.enabled = touch_ui_ && mode != "classic";
+    shelf_.grid = mode == "grid";
 }
 
 RomakaseUi::~RomakaseUi() = default;
@@ -312,6 +316,10 @@ void RomakaseUi::preload_visible_sync() {
     if (picker_ != Picker::None) textures_.get_sync(scene_path("avatars"), true, true);
     if (systems_.empty()) {
         textures_.get_sync(scene_path("sushi-bar"), true, true);
+        return;
+    }
+    if (shelf_.enabled && !filtered_games_.empty() && !search_open_) {
+        preload_shelf();
         return;
     }
     int n = static_cast<int>(systems_.size());
@@ -1887,6 +1895,10 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
     }
 
     float decay = 1.0f - std::exp(-static_cast<float>(dt_sec) * 14.0f);
+    if (shelf_.enabled && !filtered_games_.empty()) {
+        const auto g = shelf_.layout(renderer_.vw(), filtered_games_.size(), selected_filtered_pos_);
+        shelf_.settle(g, selected_sys_, gesture.kind == TouchGesture::Drag ? 0.f : decay);
+    }
     sys_anim_ *= (1.0f - decay);
     if (std::abs(sys_anim_) < 0.001f) sys_anim_ = 0.0f;
 
@@ -1965,7 +1977,7 @@ void RomakaseUi::on_game_returned(const LaunchRequest& req, bool failed) {
 }
 
 bool RomakaseUi::is_animating() const {
-    return sys_anim_ != 0.0f || game_anim_ != 0.0f || meta_alpha_ < 1.0f || scheme_anim_ != 0.0f ||
+    return shelf_.offset != 0 || sys_anim_ != 0.0f || game_anim_ != 0.0f || meta_alpha_ < 1.0f || scheme_anim_ != 0.0f ||
            details_anim_ != (has_details() ? 1.0f : 0.0f) ||
            (menu_open_ && menu_slide_ != (menu_in_rows_ || menu_page_ != MenuPage::Main ? 1.0f : 0.0f)) ||
            (menu_anim_ > 0.0f && menu_anim_ < 1.0f) || textures_.has_pending() || async_busy_;
@@ -2006,7 +2018,8 @@ Action RomakaseUi::touch_action(TouchGesture t) {
         if (t.kind == G::SwipeLeft) return Action::Right;
         return Action::None;
     }
-    return filtered_games_.empty() ? Action::None : home_touch(t);
+    if (filtered_games_.empty()) return Action::None;
+    return shelf_.enabled ? shelf_gesture(t) : home_touch(t);
 }
 
 void RomakaseUi::touch_button(float x, float y, float w, const char* text, Action action, bool primary) {
@@ -2049,6 +2062,7 @@ void RomakaseUi::render_touch_actions() {
         touch_button(42, y, 198, "Back", Action::Back);
         touch_button(w-252, y, 210, welcome_open_ ? "Next" : "Select", Action::Accept, true);
     } else if (menu_anim_ < .01f) {
+        if (shelf_.enabled && !filtered_games_.empty()) return;
         touch_button(36, 30, 184, "Menu", Action::Menu);
         if (filtered_games_.empty()) {
             touch_button(w-252, y, 210, "Rescan", Action::Rescan);
@@ -2072,11 +2086,13 @@ void RomakaseUi::render(double now_sec) {
     } else {
         if (community_.open) render_community_view();
         else if (systems_.empty()) render_empty_state();
+        else if (shelf_.enabled && !filtered_games_.empty()) render_shelf();
         else render_home();
         if (community_.open) render_community_confirm();
     }
 
     if (menu_anim_ > 0.002f && picker_ != Picker::Avatar) {
+        targets_.clear();
         if (picker_ == Picker::None) render_menu_overlay();
         if (menu_page_ == MenuPage::Osk) render_osk_overlay();
         else if (menu_page_ == MenuPage::WebDropQr || menu_page_ == MenuPage::PadQr) render_qr_modal();

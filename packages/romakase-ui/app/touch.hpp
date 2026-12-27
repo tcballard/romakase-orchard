@@ -13,8 +13,8 @@ struct Scheme;
 
 // Virtual launcher coordinates after removing letterbox margins.
 struct TouchGesture {
-    enum Kind { None, Tap, SwipeLeft, SwipeRight, SwipeUp, SwipeDown } kind = None;
-    float x = 0, y = 0;
+    enum Kind { None, Tap, SwipeLeft, SwipeRight, SwipeUp, SwipeDown, Drag } kind = None;
+    float x = 0, y = 0, dx = 0, dy = 0;
 };
 
 // Normalised SDL finger coordinates, independent of Wayland's output scale.
@@ -31,7 +31,7 @@ public:
     void clear();
     bool handle(const SDL_Event& event, double now, bool& menu);
     uint16_t read_pad();
-    TouchGesture take_gesture() { auto result = gesture_; gesture_ = {}; return result; }
+    TouchGesture take_gesture();
     bool docked() const { return enabled_ && visible_ && mode_ == Mode::Play && width_ >= 1320 && width_ <= 2160; }
     void draw(GlRenderer& renderer, FontManager& fonts, const Scheme& scheme) const;
 
@@ -49,6 +49,7 @@ private:
         bool content = false, dragged = false;
         float start_x = 0, start_y = 0;
         double began = 0;
+        float dx = 0, dy = 0;
     };
     void layout();
     uint16_t held() const;
