@@ -486,6 +486,7 @@ bool resolve_player_config(const std::string& system_id,
     out.conf_path = user_conf_path;
     out.fonts_dir = env_or("ROMAKASE_FONTS", "/usr/share/fonts/TTF");
 
+    if (std::getenv("ROMAKASE_OMARCHY_A")) out.scheme_id = "tokyo-night";
     if (auto uit = user_scopes.find("ui"); uit != user_scopes.end()) {
         auto sc = uit->second.flat.find("scheme");
         if (sc != uit->second.flat.end() && !sc->second.empty()) {

@@ -63,6 +63,7 @@ public:
     void refresh_slot_preview();
     void set_volume(int percent) { volume_pct_ = percent; }
 
+    void touch(TouchGesture gesture, std::vector<Action>& actions) const;
     void update(double dt_sec, const std::vector<Action>& actions, PauseMenuResult& out);
     void render(double now_sec);
 

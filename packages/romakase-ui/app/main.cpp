@@ -248,11 +248,13 @@ int main(int argc, char** argv) {
             goto cleanup_sdl;
         }
 
-        rk::TextureCache textures(96 * 1024 * 1024);
+        rk::TextureCache textures((paths.desktop ? 48 : 96) * 1024 * 1024);
+        if (paths.desktop) textures.allow_scene_eviction();
         {
             int init_dw = req_w, init_dh = req_h;
             SDL_GL_GetDrawableSize(window, &init_dw, &init_dh);
             int max_dim = std::max(init_dw, init_dh);
+            if (paths.desktop) max_dim = std::min(max_dim, 1152);
             if (max_dim > 0 && max_dim < 1536) {
                 textures.set_max_scene_dim(std::max(640, max_dim));
             }
@@ -313,7 +315,7 @@ int main(int argc, char** argv) {
                 ui.flush_state();
                 ui.preload_visible_sync();
                 for (int i = 0; i < 60; ++i) {
-                    ui.update(1.4, 0.05, none, false, 1, nullptr);
+                    ui.update(1.4, 0.05, none, false, paths.desktop ? input.controller_count() : 1, nullptr);
                 }
             }
             if (view_arg == "loading") {
@@ -371,7 +373,7 @@ int main(int argc, char** argv) {
             fonts.set_dpi_scale(renderer.dpi_scale());
             textures.begin_frame();
             paint();
-            textures.end_frame(12);
+            textures.end_frame(paths.desktop ? 6 : 12);
             renderer.end_frame();
             SDL_GL_SwapWindow(target);
         };
@@ -470,7 +472,7 @@ int main(int argc, char** argv) {
 
             rk::LaunchRequest launch_req;
             running = ui.update(now_sec, dt_sec, actions, had_activity, input.controller_count(), &launch_req,
-                                input.typed());
+                                input.typed(), input.touch.take_gesture());
             if (!running) break;
 
             if (!launch_req.rom_path.empty()) {

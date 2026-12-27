@@ -40,6 +40,33 @@ RomakaseUi::MenuGeom RomakaseUi::menu_geom() const {
     return g;
 }
 
+Action RomakaseUi::menu_touch(TouchGesture t) {
+    if (menu_anim_ < .95f || (menu_slide_ > .05f && menu_slide_ < .95f)) return Action::None;
+    if (t.kind == TouchGesture::SwipeRight) return Action::Back;
+    if (t.kind != TouchGesture::Tap || t.y < 0 || t.y > 948) return Action::None;
+    const auto g = menu_geom();
+    if (t.x < g.edge(t.y)) {
+        if (!g.wide && menu_in_rows_) return Action::Back;
+        const float group = (t.y - kGroupTop) / kGroupPitch;
+        if (group < 0 || group >= menu_groups_.size() || (group - int(group))*kGroupPitch > kGroupH)
+            return Action::None;
+        menu_group_ = int(group);
+        menu_cursor_ = 0;
+        menu_in_rows_ = confirm_armed_ = false;
+        return Action::Accept;
+    }
+    if (on_schemes()) return Action::Right;
+    const auto size = row_size(g.wide);
+    const float row = (t.y - kRowTop) / size.pitch;
+    if (row < 0 || row >= menu_rows().size() || (row - int(row))*size.pitch > size.h ||
+        t.x < g.text_x(t.y) - 30 || t.x > g.text_right(t.y) + 30) return Action::None;
+    const bool already = menu_in_rows_ && menu_cursor_ == int(row);
+    if (!already) confirm_armed_ = false;
+    menu_cursor_ = int(row);
+    menu_in_rows_ = true;
+    return already ? Action::Accept : Action::None;
+}
+
 void RomakaseUi::render_menu_groups(const MenuGeom& g) {
     const Scheme& sc = scheme();
     const float x = 64.0f + g.right - (g.wide ? 758.0f : std::min(758.0f, g.vw * 0.62f));

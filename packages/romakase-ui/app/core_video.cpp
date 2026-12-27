@@ -602,7 +602,7 @@ ViewportRect CoreVideo::compute_viewport(int win_w, int win_h) const {
     return cached_vp_;
 }
 
-void CoreVideo::present(int win_w, int win_h, uint64_t frame_count, const ViewportRect* area, float cover) {
+void CoreVideo::present(int win_w, int win_h, uint64_t frame_count, const ViewportRect* area, float cover, Color surround) {
     if (gl_state_dirty_) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDisable(GL_SCISSOR_TEST);
@@ -611,7 +611,7 @@ void CoreVideo::present(int win_w, int win_h, uint64_t frame_count, const Viewpo
         glDisable(GL_CULL_FACE);
         glDisable(GL_BLEND);
         if (glPolygonMode) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClearColor(surround.r, surround.g, surround.b, 1.0f);
         bound_prog_ = 0;
         bound_tex_ = 0;
         last_gl_vp_ = {0, 0, -1, -1};

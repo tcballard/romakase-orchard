@@ -475,9 +475,26 @@ int main(int, char** argv) {
         desktop.card_roms_dir.clear();
         write(data / "desktop-roms/gba/Pad.gba", "x");
         Launcher l(desktop);
+        l.ui.open_picker();
         check("desktop starts the only game on the first tap", l.press("a") == "gba/Pad.gba ");
-        l.press("start up a");
-        check("desktop quits straight from the System group", !l.ui.update(l.now + 0.05, 0.05, {Action::Accept}, true, 1, nullptr));
+        auto tap = [&](float x, float y) {
+            for (int i = 0; i < 30; ++i) l.ui.update(l.now += .05, .05, {}, false, 1, nullptr);
+            l.last = {};
+            return l.ui.update(l.now += .05, .05, {}, true, 1, &l.last, "", {rk::TouchGesture::Tap, x, y});
+        };
+        l.ui.open_picker(true);
+        check("a profile card selects the player", tap(745, 500) && l.press("a") == "gba/Pad.gba ");
+        l.press("b");
+        check("system artwork reveals the highlighted game", tap(300, 200) && l.last.rom_path.empty());
+        check("cover tap starts the selected game", tap(300, 200) && l.last.rom_filename == "Pad.gba");
+        check("a blank row never launches", tap(1300, 400) && l.last.rom_path.empty());
+        check("selected row launches", tap(1300, 200) && l.last.rom_filename == "Pad.gba");
+        l.press("start");
+        check("menu occludes the cover", tap(300, 60) && l.last.rom_path.empty());
+        check("tap System then Quit", tap(125, 685) && !tap(1000, 215));
+        Launcher controller(desktop);
+        controller.press("start up a");
+        check("desktop quits straight from the System group", !controller.ui.update(controller.now + 0.05, 0.05, {Action::Accept}, true, 1, nullptr));
     }
 
     // The home screen and the menu. The systems are Continue Playing, Romakase and Super Nintendo.

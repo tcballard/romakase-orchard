@@ -2,6 +2,9 @@
 # Install only per-user files. Never replace data, ROMs or compositor settings.
 set -euo pipefail
 cd "$(dirname "$0")"
+if [[ -f SHA256SUMS ]]; then
+    sha256sum --quiet -c SHA256SUMS || { echo 'Incomplete or modified package.' >&2; exit 1; }
+fi
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 dest=$data/romakase-a
 if [[ ! -x ./romakase-ui ]]; then echo 'Run install.sh from the built app directory.' >&2; exit 1; fi
@@ -20,6 +23,7 @@ done
 mkdir -p "$dest" "$data/applications" "$HOME/.local/bin" "$data/icons/hicolor/256x256/apps"
 if [[ ! . -ef "$dest" ]]; then
     cp -R romakase-ui touch-test romakase-a install.sh fonts scenes defaults.yml LICENSE Pad.gba romakase.png omarchy-a.md "$dest/"
+    if [[ -f JPEG-NOTICE ]]; then install -m644 JPEG-NOTICE "$dest/"; fi
 fi
 games="${ROMAKASE_USERDATA:-$data/romakase}/roms/gba"
 mkdir -p "$games"

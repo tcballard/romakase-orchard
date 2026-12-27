@@ -529,6 +529,25 @@ ViewportRect PauseMenu::picture_area(int win_w, int win_h) const {
             std::max(1, px(static_cast<float>(win_h), off_y + h * scale) - y)};
 }
 
+namespace {
+constexpr float kTop = 190.0f, kBottom = 958.0f;
+float row_pitch(size_t count) { return std::min(96.0f, (kBottom - kTop) / count); }
+}
+
+void PauseMenu::touch(TouchGesture t, std::vector<Action>& actions) const {
+    if (!actions.empty() || !open_ || anim_ < .95f) return;
+    if (t.kind == TouchGesture::SwipeRight) { actions.push_back(Action::Back); return; }
+    if (t.kind != TouchGesture::Tap || !on_left() || rows_.empty() || slide_ > .05f) return;
+    const float pitch = row_pitch(rows_.size());
+    const float row = (t.y - kTop) / pitch;
+    if (t.x < 0 || t.x > geom().edge(t.y) || row < 0 || row >= rows_.size() ||
+        (row - int(row))*pitch > (pitch > 90 ? 78 : pitch - 6)) return;
+    // First tap focuses. A second tap performs save, load, restart or quit.
+    const int delta = int(row) - cursor_;
+    if (!delta) actions.push_back(Action::Accept);
+    else actions.assign(std::abs(delta), delta < 0 ? Action::Up : Action::Down);
+}
+
 void PauseMenu::render_left(const Geom& g) {
     const Scheme& sc = scheme();
     const float x = 64.0f + g.right - line_right(g.vw), room = g.edge(130.0f) - x - 24.0f;
@@ -540,8 +559,7 @@ void PauseMenu::render_left(const Geom& g) {
     fonts_.draw_text(renderer_, FontWeight::Display, fonts_.fit_display(81, 54, title, room), title, x, 90.0f, sc.bright_fg,
                      TextAlign::Left, room);
 
-    constexpr float kTop = 190.0f, kBottom = 958.0f;
-    const float pitch = std::min(96.0f, (kBottom - kTop) / rows_.size()), h = pitch > 90.0f ? 78.0f : pitch - 6.0f;
+    const float pitch = row_pitch(rows_.size()), h = pitch > 90.0f ? 78.0f : pitch - 6.0f;
     for (int i = 0; i < static_cast<int>(rows_.size()); ++i) {
         const RowKind kind = rows_[static_cast<size_t>(i)];
         const float y = kTop + i * pitch, cy = y + h * 0.5f;

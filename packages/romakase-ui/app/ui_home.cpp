@@ -309,6 +309,35 @@ void RomakaseUi::draw_list_panels(const ListPanels& list, float open) {
     if (g.wide && list.ring) draw_ring(shown);
 }
 
+Action RomakaseUi::home_touch(TouchGesture t) {
+    if (t.kind == TouchGesture::SwipeLeft) return Action::Right;
+    if (t.kind == TouchGesture::SwipeRight) return Action::Left;
+    if (t.kind == TouchGesture::SwipeUp) return Action::Down;
+    if (t.kind == TouchGesture::SwipeDown) return Action::Up;
+    const auto g = home_geom(renderer_.vw());
+    if (t.y < 0 || t.y >= 948 || t.x < 0 || t.x >= renderer_.vw() ||
+        std::abs(sys_anim_) > .05f || std::abs(game_anim_) > .05f) return Action::None;
+    const float dx = t.x - g.edge(t.y);
+    if (dx < -32) {
+        if (t.y > mix_to(g.art_h, g.tall_h, details_anim_)) return Action::None;
+        if (view_ == ViewMode::System) return Action::Up;
+        return Action::Accept;
+    }
+    if (g.wide && t.y >= 850 && dx >= 40 && dx < 576)
+        return dx < 308 ? Action::Left : Action::Right;
+    if (g.wide && dx > 560) return Action::None;
+    const int n = static_cast<int>(filtered_games_.size()), visible = std::min(n, kListRows);
+    const int first = std::clamp(selected_filtered_pos_ - (visible - 1) / 2, 0, n - visible);
+    const float row = (t.y - g.row_top) / g.pitch;
+    if (row < 0 || row >= visible || (row - int(row)) * g.pitch > g.row_h) return Action::None;
+    const int pos = first + int(row);
+    if (pos == selected_filtered_pos_ && view_ == ViewMode::Gamelist) return Action::Accept;
+    select_game(pos, 0);
+    view_ = ViewMode::Gamelist;
+    audio_.play_sfx(SfxKind::Move);
+    return Action::None;
+}
+
 void RomakaseUi::draw_rows(const ListPanels& list, float alpha) {
     const int n = list.count;
     if (n <= 0 || alpha <= 0.0f) return;

@@ -62,7 +62,7 @@ public:
 
     bool update(double now_sec, double dt_sec, const std::vector<Action>& actions,
                 bool had_activity, int controller_count, LaunchRequest* out_launch,
-                const std::string& typed = {});
+                const std::string& typed = {}, TouchGesture gesture = {});
 
     // The home screen opens into the loading screen. The list moves away from the picture.
     static constexpr float kLoadingOpen = 0.36f; // seconds
@@ -229,6 +229,9 @@ private:
     void start_bt_toggle(const BtDevice& dev);
     void start_set_password(const std::string& current, const std::string& password);
     void start_apply_settings();
+    Action profile_touch(TouchGesture gesture);
+    Action home_touch(TouchGesture gesture);
+    Action menu_touch(TouchGesture gesture);
     void handle_menu_action(Action act, double now_sec, bool& out_quit);
     void open_osk(OskPurpose purpose);
     size_t osk_limit() const;

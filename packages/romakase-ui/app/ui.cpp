@@ -205,6 +205,7 @@ void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
 
     std::string scheme_id = initial_scheme_override;
     if (scheme_id.empty()) scheme_id = saved_scheme();
+    if (paths_.desktop && scheme_id.empty()) scheme_id = "tokyo-night";
     scheme_idx_ = find_scheme_index(scheme_id);
 
     std::string music_val = lowercase_ascii(conf_.get("ui", "", "music"));
@@ -1672,7 +1673,7 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
 
 bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>& actions,
                         bool had_activity, int controller_count, LaunchRequest* out_launch,
-                        const std::string& typed) {
+                        const std::string& typed, TouchGesture gesture) {
     if (controller_count > controller_count_ && menu_open_ && menu_page_ == MenuPage::PadQr) {
         toast_text_ = "A gamepad is connected.";
         toast_until_ = now_sec + 3.0;
@@ -1723,8 +1724,9 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         }
     }
 
-    if (!actions.empty()) navigated_ = true;
+    if (!actions.empty() || gesture.kind) navigated_ = true;
     if (watcher_.poll_changed(now_sec)) {
+        gesture = {}; // the rows may have changed under the finger
         rescan_library();
         // The second card arrives after the menu. The last system can be on that card.
         if (!navigated_) {
@@ -1741,7 +1743,18 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         if (handle_typed(c, now_sec, out_launch)) return true;
     }
 
-    for (Action act : actions) {
+    // Route taps through normal launch, play-time and confirmation handling.
+    // A modal or a controller event always wins over the touch surface.
+    std::vector<Action> direct;
+    if (gesture.kind && actions.empty() && typed.empty() && picker_ != Picker::Avatar &&
+        !search_open_ && !welcome_open_ && !community_.open) {
+        Action a = Action::None;
+        if (picker_ == Picker::Profile && !menu_open_) a = profile_touch(gesture);
+        else if (menu_open_ && menu_page_ == MenuPage::Main) a = menu_touch(gesture);
+        else if (!menu_open_ && menu_anim_ < .01f && !filtered_games_.empty()) a = home_touch(gesture);
+        if (a != Action::None) direct.push_back(a);
+    }
+    for (Action act : direct.empty() ? actions : direct) {
         if (act == Action::Quit) return false;
         if (act == Action::Left || act == Action::Right || act == Action::Up || act == Action::Down) typing_ = false;
         if (act == Action::Rescan) {

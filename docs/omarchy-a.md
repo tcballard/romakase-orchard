@@ -2,6 +2,24 @@
 
 This is an experimental user-space port for an iPad mini 4 Wi-Fi (J96, A1538) already running Omarchy A. Launch it from the desktop and quit back to the desktop. Use the existing Orchard graphics, audio and input drivers. No flashing, repartitioning, boot changes, extra compositor or device services are involved. The upstream PC and H700 images are unsuitable for the iPad.
 
+## Fast path for the ARM64 archive
+
+Use the existing desktop as a normal user. Keep any cable that serves the root filesystem attached. Check that the tablet reports `aarch64`. The archive needs SDL2 (or sdl2-compat), the existing GLES stack, FreeType, WebP, PNG, libsndfile, libarchive, OpenSSL 3, zlib, libstdc++, Python 3 for installation and a separately installed mGBA libretro core. Check availability before changing packages. Never replace the Orchard Mesa stack to install this app.
+
+In the directory containing the archive and checksum, extract into a fresh directory. This only writes the app and normal user data.
+
+```sh
+sha256sum -c romakase-a-arm64.tar.gz.sha256
+dest=$(mktemp -d)
+tar -xzf romakase-a-arm64.tar.gz -C "$dest"
+cd "$dest/romakase-a-arm64"
+sha256sum -c --quiet SHA256SUMS
+./romakase-a --check && ./install.sh
+~/.local/bin/romakase-a
+```
+
+Stop if a checksum or dependency check fails. The installer verifies the internal manifest when present. The cross-built package uses glibc 2.38 and GLIBCXX_3.4.32 symbols. Check `ldd ./romakase-ui`, `ldd ./touch-test` and `ldd /usr/lib/libretro/mgba_libretro.so` if needed. Never substitute incompatible library symlinks. Use a native build if the installed ABI differs. An archive built with JetBrains Mono included needs no extra system font. The checksum detects damage and does not authenticate the publisher.
+
 ## Build and test on the tablet
 
 Use an Arch Linux ARM desktop with the Orchard graphics stack. Hardware validation is pending. Keep the host cable attached for a host-served root filesystem. The repository contains source and a small original GBA input diagnostic. It does not include a prebuilt player or commercial games.
@@ -23,21 +41,22 @@ The build runs the touch regression suite. The install test uses a temporary hom
 
 From `out/romakase-a`, run `./install.sh` as your regular user. It installs into `~/.local/share/romakase-a`, links `~/.local/bin/romakase-a` and adds Pad.gba to your GBA library if absent. The desktop entry offers actions for the pad test and controller mode. Run `~/.local/bin/romakase-a` to open the library.
 
-Use left and right to choose Game Boy Advance, up and down to select Pad, then **OK** to play. In the game, tap **Menu**, choose **Quit to launcher** and tap **OK**. In the library, tap **Menu**, **Up** to reach System, **OK** to enter it and **OK** on Quit launcher.
+With a single profile the desktop opens the library by default. Tap a profile card if asked. On Game Boy Advance, tap Pad to select it, then tap its artwork or the selected row to play. In the game, tap **Menu**, tap **Quit to launcher** to focus it and tap again. In the library tap **Menu**, **System**, then **Quit launcher**. A first release focuses an unselected row. Activating a highlighted row uses the same checks as OK. Restart still requires confirmation.
 
 ## On-screen controls
 
+- Tokyo Night is the initial desktop colour scheme. Existing scheme choices take priority. The 4:3 landscape layout keeps the entire picture above the D-pad and between the shoulders. This trades display area for unobstructed controls. Portrait and unusually narrow or wide displays retain the overlay.
 - Touch controls are on by default. Use **Hide** in a game to leave only **Pad** and **Menu** at the top. Tap **Pad** to restore the buttons. This choice lasts for that game session.
 - Launch with `--hidden` to start games with the pad hidden. Use `--controller` for no overlay anywhere, or `--touch` to enable it explicitly. These flags come first. You can also set `ROMAKASE_TOUCH=1`, `hidden` or `0`.
 - Slide between D-pad directions for diagonals. Hold direction with one finger and press A, B or a shoulder with another. Virtual Select and Start go straight to the game. Touch does not trigger physical controller shortcuts.
-- The library strip provides direction keys, X (search), Y (favourite in a list), Menu, Back and OK. Hold directions to repeat. The pause strip has page keys and Play. Use the strip to move the selection. Cover art and menu rows are not direct touch targets.
+- Swipe horizontally to change systems and vertically to move through games. Tapping the system art reveals the highlighted game. Tap the selected game cover to launch. Dragging cancels the tap. Main menu groups, settings rows, pause rows and profile cards accept taps. Swipe right to go back in the main and pause menus. Use the direction strip and OK for deeper pages, text entry, save slots, and as a fallback. Search and Star are the contextual X and Y actions. The pause strip has page keys and Play.
 - The pad is digital and controls player one. Four-button systems use the RetroPad diamond. N64 analogue input, computer keyboards and external LÖVE or b2d games do not have a dedicated touch layout.
 
 ## Games and saves
 
-The default data root is `~/.local/share/romakase`. Set `XDG_DATA_HOME` or override `ROMAKASE_USERDATA` to relocate it. Use your own dumps or homebrew. Restart or choose Rescan after copying files. Only the bundled input diagnostic has been tested in emulation.
+The default data root is `~/.local/share/romakase`. Set `XDG_DATA_HOME` or override `ROMAKASE_USERDATA` to relocate it. Use your own dumps or homebrew. Restart or choose Rescan after copying files. The bundled diagnostic tests GBA controls. Minimal synthetic cartridge probes do not establish compatibility with retail games.
 
-| ROM folder | Arch Linux ARM package |
+| ROM folder | Core package to look for |
 | --- | --- |
 | roms/gb, roms/gbc, roms/gba | libretro-mgba |
 | roms/nes | libretro-nestopia |
@@ -45,6 +64,43 @@ The default data root is `~/.local/share/romakase`. Set `XDG_DATA_HOME` or overr
 | roms/megadrive | libretro-genesis-plus-gx |
 
 Saves, states, screenshots and BIOS files have their own subdirectories in the data root. Configuration lives in `system/romakase.conf`. The launcher inherits Romakase's handheld defaults including sharp scaling, GBA fit and a 64 ms audio buffer target. The OS updater, network, remote access and power controls are omitted. No background music is packaged.
+
+## A8 performance and core selection
+
+The 2048 × 1536 output occupies 12 MiB per RGBA8 surface. Three such surfaces cost 36 MiB before compositor buffers. A single complete write at 60 Hz is 720 MiB/s of logical pixel traffic. These are dimensions and arithmetic, not measured RAM or bus usage. A 240 × 160 RGBA8 frame is only 150 KiB. Profile scaling, blending and the compositor alongside core CPU use. Keep sharp scaling, no rewind and zero run-ahead for first tests. The 64 ms audio target needs a game with sound.
+
+Each 1536 × 1024 scene used to stay pinned at 6 MiB. On desktop the scene decode now tops out at 1152 × 768 (3.375 MiB) for that aspect ratio. The texture cache targets 48 MiB and trims unpinned artwork to six when possible. Current-frame textures can temporarily exceed the target. Font atlases, decode buffers, large user PNGs, emulator memory, save-state scratch and the waiting launcher are separate. Check both processes and system MemAvailable on the device. Avoid enabling heavy filters or extra emulation frames until measured.
+
+| System | First choice | What to compare on the tablet |
+| --- | --- | --- |
+| GBA | [mGBA](https://docs.libretro.com/library/mgba/) | This is the tested diagnostic path. Check a real game with sound and restore after relaunch. |
+| GB and GBC | mGBA for the single-core install | Compare [Gambatte](https://docs.libretro.com/library/gambatte/). It accepted both tiny logo-free test cartridges on the host. The tested mGBA build rejected those minimal headers. This is inconclusive for normal cartridges. |
+| NES | [Nestopia](https://docs.libretro.com/library/nestopia/) | The default cycle-accurate core accepted a synthetic NROM loop. Test scrolling and audio with filters off. |
+| SNES | [Snes9x](https://docs.libretro.com/library/snes9x/) | Try [Snes9x 2005](https://docs.libretro.com/library/snes9x_2005/) only for measured slowdowns. It sacrifices accuracy. Include a demanding enhancement-chip game. |
+| Mega Drive | [Genesis Plus GX](https://docs.libretro.com/library/genesis_plus_gx/) | Compare [PicoDrive](https://docs.libretro.com/library/picodrive/), designed with ARM handhelds in mind, if pacing falls short. |
+
+No cores or proprietary firmware ship in this archive. SNES and Mega Drive have no playback results here. Use a separate temporary data directory for each core. For example, use `ROMAKASE_USERDATA="$(mktemp -d)" ./romakase-a --play --system gbc --rom "$HOME/test.gbc" --core gambatte` with your own file. Keep saved states with their original core and version.
+
+## Reproduce the package
+
+On an ARM64 development system, run the native build above and then `./omarchy-a/package-arm64.sh`. For a Debian 13 cross host use GCC 14 for aarch64-linux-gnu, CMake, pkg-config, make, binutils, qemu-user, GNU tar and gzip. Use a complete ARM64 Debian 13 sysroot (including the /lib link, dynamic loader and dependencies). Install these packages **in that development sysroot** from the same distribution snapshot.
+
+```text
+libc6-dev linux-libc-dev libstdc++6 libsdl2-dev libgles-dev libgl-dev
+libfreetype-dev libarchive-dev libwebp-dev libpng-dev libjpeg62-turbo-dev
+libsndfile1-dev libssl-dev zlib1g-dev
+```
+
+From the repository root, point to the root and optionally to the unmodified JetBrains Mono 2.304 font directory containing the Regular, Medium and Bold TTFs. Omit the font variable to rely on system fonts.
+
+```sh
+export ARM64_SYSROOT=/path/to/debian-arm64
+export JETBRAINS_MONO_DIR=/usr/share/fonts/truetype/jetbrains-mono
+CXX_AARCH64=aarch64-linux-gnu-g++-14 JOBS=4 ./omarchy-a/cross-arm64.sh
+(cd out && sha256sum -c romakase-a-arm64.tar.gz.sha256)
+```
+
+The cross build links libjpeg-turbo statically to avoid a dependency on Debian's libjpeg.so.62. The other dependencies stay dynamic. The packager checks both ELF headers, writes an internal file manifest, normalises timestamps, order and ownership, and emits the archive and checksum in out/. Repackaging the same inputs is deterministic. Compiler and library versions can change the binaries. Start with a fresh build directory when changing sysroots.
 
 ## Development
 
@@ -65,6 +121,8 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy ROMAKASE_PLAY_HEADLESS=1 \
   ROMAKASE_PLAY_FRAMES=20 ROMAKASE_PLAY_HUD_SHOT=pad.png \
   ./romakase-a --test-pad --size 1024x768
 ```
+
+For the full-resolution software test on a native Linux development host with Mesa offscreen rendering, run `./omarchy-a/test-play.sh` from the repository root. It uses temporary data, renders 60 frames, saves and reloads a slot, and checks both PNG sizes. `./omarchy-a/test-journey.sh` uses a temporary SDL test shim, a clean home and simulated touches to exercise launch through exit. It requires GNU timeout, pkg-config, the C++ compiler and a working SDL2 offscreen backend. Run `./scripts/test-kids.sh` for launcher and profile regressions.
 
 ## Hardware acceptance
 

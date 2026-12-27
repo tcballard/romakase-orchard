@@ -503,9 +503,10 @@ bool GlRenderer::init(bool overlay_only) {
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(4 * sizeof(float)));
     glBindVertexArray(0);
 
-    if (!overlay_only) {
-        build_noise_and_field_resources();
+    if (!overlay_only) build_noise_and_field_resources();
 
+    // The touch overlay uses the small wordmark but never the animated field.
+    {
         // Stack one mask per ink.
         std::array<uint8_t, kLogoInks * kWordW * kLogoH> masks{};
         for (int y = 0; y < kLogoH; ++y) {

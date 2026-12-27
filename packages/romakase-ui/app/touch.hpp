@@ -12,6 +12,12 @@ class GlRenderer;
 class FontManager;
 struct Scheme;
 
+// Virtual launcher coordinates after removing letterbox margins.
+struct TouchGesture {
+    enum Kind { None, Tap, SwipeLeft, SwipeRight, SwipeUp, SwipeDown } kind = None;
+    float x = 0, y = 0;
+};
+
 // Normalised SDL finger coordinates, independent of Wayland's output scale.
 // Launcher and pause menus use the same navigation strip.
 class TouchPad {
@@ -27,6 +33,8 @@ public:
     bool handle(const SDL_Event& event, double now, std::vector<Action>& actions, bool& menu);
     void repeat(double now, std::vector<Action>& actions);
     uint16_t read_pad();
+    TouchGesture take_gesture() { auto result = gesture_; gesture_ = {}; return result; }
+    bool docked() const { return enabled_ && visible_ && mode_ == Mode::Play && width_ >= 1320 && width_ <= 2160; }
     void draw(GlRenderer& renderer, FontManager& fonts, const Scheme& scheme) const;
 
 private:
@@ -41,12 +49,16 @@ private:
         int button = -1;
         uint16_t bits = 0;
         bool active = false;
+        bool content = false, dragged = false;
+        float start_x = 0, start_y = 0;
+        double began = 0;
     };
     void layout();
     uint16_t held() const;
     uint16_t direction(float x, float y) const;
     int hit(float x, float y) const;
 
+    TouchGesture gesture_;
     Mode mode_;
     bool enabled_ = false, visible_ = true, two_buttons_ = false, shoulders_ = true;
     float width_ = 1440, height_ = 1080;

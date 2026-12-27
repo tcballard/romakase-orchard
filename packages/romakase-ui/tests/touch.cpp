@@ -42,6 +42,37 @@ int main() {
     library.poll(3, actions);
     CHECK(actions.empty());
 
+    // Content activates only on release. A drag back to its start is not a tap.
+    finger(SDL_FINGERDOWN, 2, 210, 320);
+    library.poll(3.1, actions);
+    CHECK(!library.touch.take_gesture().kind);
+    finger(SDL_FINGERUP, 2, 210, 320);
+    library.poll(3.2, actions);
+    auto tap = library.touch.take_gesture();
+    CHECK(tap.kind == TouchGesture::Tap && tap.x == 210 && tap.y == 320);
+    CHECK(!library.touch.take_gesture().kind);
+    finger(SDL_FINGERDOWN, 3, 300, 400);
+    finger(SDL_FINGERMOTION, 3, 100, 400);
+    finger(SDL_FINGERUP, 3, 300, 400);
+    library.poll(3.3, actions);
+    CHECK(!library.touch.take_gesture().kind);
+    finger(SDL_FINGERDOWN, 4, 350, 400);
+    finger(SDL_FINGERUP, 4, 120, 410);
+    library.poll(3.4, actions);
+    CHECK(library.touch.take_gesture().kind == TouchGesture::SwipeLeft);
+    library.touch.resize(1536, 2048);
+    finger(SDL_FINGERDOWN, 5, 300, 380, 1080, 1440);
+    finger(SDL_FINGERUP, 5, 300, 380, 1080, 1440);
+    library.poll(3.5, actions);
+    tap = library.touch.take_gesture();
+    CHECK(tap.kind == TouchGesture::Tap && std::abs(tap.y - 200) < .01);
+    finger(SDL_FINGERDOWN, 6, 300, 400);
+    finger(SDL_FINGERDOWN, 7, 300, 400);
+    finger(SDL_FINGERUP, 6, 300, 400);
+    finger(SDL_FINGERUP, 7, 300, 400);
+    library.poll(3.6, actions);
+    CHECK(!library.touch.take_gesture().kind);
+
     PlayerConfig cfg;
     cfg.system_id = "gba";
     CoreInput pad;
@@ -79,7 +110,8 @@ int main() {
     finger(SDL_FINGERDOWN, 1, 632, 1004);
     finger(SDL_FINGERDOWN, 2, 808, 1004);
     CHECK(poll() == 12 && !hot.quit);
-    finger(SDL_FINGERDOWN, 3, 636, 64);
+    CHECK(pad.touch.docked());
+    finger(SDL_FINGERDOWN, 3, 96, 64);
     CHECK(poll() == 0 && !pad.touch.visible());
     finger(SDL_FINGERDOWN, 4, 1318, 821);
     CHECK(poll() == 0);

@@ -256,6 +256,8 @@ void TextureCache::worker_loop() {
 }
 
 Texture TextureCache::upload(const std::string& path, const DecodedImage& img, bool nearest, bool pinned) {
+    // A synchronous preload may have finished while this decode was queued.
+    if (auto it = cache_.find(path); it != cache_.end()) return it->second.tex;
     GLuint id = 0;
     glGenTextures(1, &id);
     glBindTexture(GL_TEXTURE_2D, id);
@@ -285,7 +287,10 @@ void TextureCache::evict_if_needed() {
         std::string victim;
         uint64_t oldest = UINT64_MAX;
         for (const auto& [k, e] : cache_) {
-            if (e.pinned) continue;
+            if (evict_scenes_) {
+                // Never return a deleted texture or evict a picture in this frame.
+                if (frame_requested_.count(k) || e.last_used == tick_) continue;
+            } else if (e.pinned) continue;
             if (e.last_used < oldest) {
                 oldest = e.last_used;
                 victim = k;
@@ -307,6 +312,7 @@ void TextureCache::begin_frame() {
 }
 
 void TextureCache::end_frame(size_t max_unpinned) {
+    if (evict_scenes_) evict_if_needed();
     {
         std::lock_guard<std::mutex> lock(mutex_);
         // Drop queued decode requests that left the viewport before decoding started.
