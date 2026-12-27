@@ -413,11 +413,13 @@ void RomakaseUi::render_empty_state() {
     panels.header = "Add games";
     if (kids_mode_) panels.header = "Kids mode";
     if (!g.wide) panels.facts = kids_mode_ ? "Pick them in the menu" : "Copy them with Web Drop";
+    if (paths_.desktop && !kids_mode_) panels.facts = "Local library";
     draw_list_panels(panels);
 
     // The code and the address of Web Drop, in the place of the list.
     std::string how = "Open Menu, then Connections, then Remote access to turn on Web Drop.";
     if (kids_mode_) how = "Open Menu, then Players, then Kids mode to pick games.";
+    else if (paths_.desktop) how = "Copy games to " + paths_.roms_dir + "/gba and rescan.";
     else if (!webdrop_code_.empty()) how = "Scan the code, or open " + webdrop_url() + " and type " + webdrop_code_ + ".";
     const bool qr = webdrop_qr_.size > 0 && !kids_mode_;
     const float size = g.wide ? 45.0f : 60.0f, line_h = fonts_.actual_size(FontWeight::Display, size) * 1.2f;
@@ -460,9 +462,11 @@ void RomakaseUi::begin_loading(const LaunchRequest& req) {
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const bool native = ext == ".love" || ext == ".b2d";
     const char* handheld = std::getenv("ROMAKASE_HANDHELD");
-    loading_.menu_button = !native && handheld && std::string_view(handheld) == "1";
-    loading_.game_menu = !native && (loading_.menu_button || is_default("menu"));
-    loading_.quit_hint = native || is_default("exit");
+    const char* touch = std::getenv("ROMAKASE_TOUCH");
+    loading_.touch = !native && touch && (std::string_view(touch) == "1" || std::string_view(touch) == "hidden");
+    loading_.menu_button = !paths_.desktop && !native && handheld && std::string_view(handheld) == "1";
+    loading_.game_menu = !native && (loading_.touch || loading_.menu_button || is_default("menu"));
+    loading_.quit_hint = !loading_.touch && (native || is_default("exit"));
 }
 
 float RomakaseUi::loading_title_px(const std::string& title) {
@@ -481,7 +485,7 @@ void RomakaseUi::render_loading(float seconds) {
 
     const HomeGeom g = home_geom(vw, open);
     const float alpha = std::clamp(open * 2.0f - 1.0f, 0.0f, 1.0f);
-    const Hint menu{loading_.menu_button ? "M" : "SELECT + A", "Game Menu"}, quit{"SELECT + START", "Quit"};
+    const Hint menu{loading_.touch ? "MENU" : loading_.menu_button ? "M" : "SELECT + A", "Game Menu"}, quit{"SELECT + START", "Quit"};
     if (g.wide) {
         // The light runs over nine tiles in the slant of the line.
         constexpr int kTiles = 9;

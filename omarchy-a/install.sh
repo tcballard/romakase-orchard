@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Install only per-user files. Never replace data, ROMs or compositor settings.
+set -euo pipefail
+cd "$(dirname "$0")"
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+dest=$data/romakase-a
+if [[ ! -x ./romakase-ui ]]; then echo 'Run install.sh from the built app directory.' >&2; exit 1; fi
+command -v python3 >/dev/null || { echo "Install python first." >&2; exit 1; }
+link=$HOME/.local/bin/romakase-a
+if [[ -L "$link" && "$(readlink "$link")" != "$dest/romakase-a" ]] ||
+   [[ -e "$link" && ! -L "$link" ]]; then
+    echo "Refusing to replace an existing command in ~/.local/bin." >&2
+    exit 1
+fi
+for file in romakase-ui touch-test; do
+    if ! "./$file" --help >/dev/null; then
+        echo "Check the architecture and runtime libraries before installing." >&2; exit 1
+    fi
+done
+mkdir -p "$dest" "$data/applications" "$HOME/.local/bin" "$data/icons/hicolor/256x256/apps"
+if [[ ! . -ef "$dest" ]]; then
+    cp -R romakase-ui touch-test romakase-a install.sh fonts scenes defaults.yml LICENSE Pad.gba romakase.png omarchy-a.md "$dest/"
+fi
+games="${ROMAKASE_USERDATA:-$data/romakase}/roms/gba"
+mkdir -p "$games"
+if [[ ! -e "$games/Pad.gba" && ! -L "$games/Pad.gba" ]]; then
+    install -m644 Pad.gba "$games/Pad.gba"
+fi
+ln -sfnT "$dest/romakase-a" "$link"
+install -m644 romakase.png "$data/icons/hicolor/256x256/apps/romakase-a.png"
+python3 - "$dest" "$data/applications" <<'PY'
+import pathlib, sys
+path = sys.argv[1] + '/romakase-a'
+if '\n' in path or '\r' in path:
+    raise SystemExit('Newlines in the install path are unsupported')
+for char in ('\\', '"', '`', '$'):
+    path = path.replace(char, '\\' + char)
+path = path.replace('\\', '\\\\').replace('%', '%%')
+def command(arg):
+    return 'Exec="' + path + '" ' + arg
+entry = f"""[Desktop Entry]
+Type=Application
+Name=Romakase
+Icon=romakase-a
+Categories=Game;Emulator;
+Terminal=false
+{command('--touch')}
+Actions=PadTest;Controller;
+
+[Desktop Action PadTest]
+Name=Test on-screen controls
+{command('--test-pad')}
+
+[Desktop Action Controller]
+Name=Use physical controller
+{command('--controller')}
+"""
+(pathlib.Path(sys.argv[2])/'romakase-a.desktop').write_text(entry)
+PY
+echo "Installed. Run $HOME/.local/bin/romakase-a --test-pad"

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Run as a normal desktop app inside the existing Omarchy A session.
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+export ROMAKASE_OMARCHY_A=1 ROMAKASE_HANDHELD=1
+export ROMAKASE_USERDATA="${ROMAKASE_USERDATA:-${XDG_DATA_HOME:-$HOME/.local/share}/romakase}"
+export ROMAKASE_CONF="$ROMAKASE_USERDATA/system/romakase.conf"
+export ROMAKASE_DEFAULTS="$here/defaults.yml"
+export ROMAKASE_FONTS="${ROMAKASE_FONTS:-$here/fonts}"
+export ROMAKASE_CORE_DIR="${ROMAKASE_CORE_DIR:-/usr/lib/libretro}"
+export ROMAKASE_TOUCH="${ROMAKASE_TOUCH:-1}"
+case "${1:-}" in
+  --touch) ROMAKASE_TOUCH=1; shift ;;
+  --hidden) ROMAKASE_TOUCH=hidden; shift ;;
+  --controller) ROMAKASE_TOUCH=0; shift ;;
+esac
+case "$ROMAKASE_TOUCH" in
+  1|hidden) export SDL_TOUCH_MOUSE_EVENTS=0 ;;
+  0) ;;
+  *) echo 'ROMAKASE_TOUCH must be 1, hidden or 0' >&2; exit 2 ;;
+esac
+data=$ROMAKASE_USERDATA
+mkdir -p "$data"/{system,bios,media,saves,states,screenshots,roms/{gb,gbc,gba,nes,snes,megadrive}}
+case "${1:-}" in
+  --check)
+    echo "Games: $data/roms"
+    echo "Controls: $ROMAKASE_TOUCH"
+    "$here/touch-test"
+    for core in mgba nestopia snes9x genesis_plus_gx; do
+        if [[ -r "$ROMAKASE_CORE_DIR/${core}_libretro.so" ]]; then echo "$core installed"
+        else echo "$core missing"; fi
+    done
+    [[ -r "$ROMAKASE_CORE_DIR/mgba_libretro.so" ]] || exit 1
+    exec "$here/romakase-ui" --configgen --system gba --rom "$here/Pad.gba" --dry-run ;;
+  --test-pad)
+    shift
+    if [[ ! -r "$ROMAKASE_CORE_DIR/mgba_libretro.so" ]]; then
+      echo 'Install libretro-mgba to run the pad diagnostic.' >&2; exit 1
+    fi
+    exec "$here/romakase-ui" --play --system gba --rom "$here/Pad.gba" "$@" ;;
+  --play|--configgen) exec "$here/romakase-ui" "$@" ;;
+esac
+exec "$here/romakase-ui" --roms "$data/roms" --media "$data/media" --conf "$ROMAKASE_CONF" \
+  --state "$data/system/state.json" --scenes "$here/scenes" --fonts "$ROMAKASE_FONTS" --bgm "" "$@"

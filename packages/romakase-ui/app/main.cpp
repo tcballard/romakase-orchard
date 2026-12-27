@@ -113,6 +113,18 @@ int main(int argc, char** argv) {
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
 
     rk::Paths paths;
+    paths.desktop = std::getenv("ROMAKASE_OMARCHY_A") != nullptr;
+    if (paths.desktop) {
+        paths.card_roms_dir.clear();
+        if (const char* data = std::getenv("ROMAKASE_USERDATA")) {
+            const std::string root(data);
+            paths.esde_gamelists_dir = root + "/system/es-de/gamelists";
+            paths.profiles_dir = root + "/profiles";
+            paths.schemes_dir = root + "/system/schemes";
+            paths.shaders_dir = root + "/system/shaders";
+            paths.community_dir = root + "/system/community";
+        }
+    }
     std::string scheme_override;
     std::string view_arg = "system";
     std::string screenshot_path;
@@ -313,7 +325,11 @@ int main(int argc, char** argv) {
             fonts.set_dpi_scale(renderer.dpi_scale());
             if (view_arg == "splash") draw_splash(renderer, ui.active_scheme(), 0.55f, 1);
             else if (view_arg == "loading") ui.render_loading(loading_at);
-            else ui.render(1.4);
+            else {
+                ui.render(1.4);
+                input.touch.resize(dw, dh);
+                input.touch.draw(renderer, fonts, ui.active_scheme());
+            }
             if (view_arg == "power") {
                 rk::PowerPrompt prompt;
                 prompt.open(true, false);
@@ -350,6 +366,7 @@ int main(int argc, char** argv) {
         const auto draw_frame = [&](const auto& paint) {
             int dw = 0, dh = 0;
             SDL_GL_GetDrawableSize(target, &dw, &dh);
+            input.touch.resize(dw, dh);
             renderer.begin_frame(dw, dh, ui.active_scheme().bg);
             fonts.set_dpi_scale(renderer.dpi_scale());
             textures.begin_frame();
@@ -511,6 +528,7 @@ int main(int argc, char** argv) {
 
             draw_frame([&] {
                 ui.render(now_sec);
+                if (!ui.is_screensaver_active()) input.touch.draw(renderer, fonts, ui.active_scheme());
                 prompt.render(renderer, fonts, ui.active_scheme());
                 if (!splash) return;
                 const float elapsed = startup + now_sec;
@@ -522,7 +540,7 @@ int main(int argc, char** argv) {
             if (!reported) {
                 report_menu();
                 // romakase-session sets this variable. On another computer, the power button stays as it is.
-                if (std::getenv("ROMAKASE_DISPLAY")) power.start(handheld);
+                if (!paths.desktop && std::getenv("ROMAKASE_DISPLAY")) power.start(handheld);
             }
             reported = true;
 

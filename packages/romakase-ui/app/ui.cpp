@@ -159,6 +159,7 @@ void RomakaseUi::refresh_qr() {
 }
 
 void RomakaseUi::refresh_access() {
+    if (paths_.desktop) return;
     std::error_code ec;
     has_password_ = fs::exists(paths_.password_flag, ec);
     webdrop_code_.clear();
@@ -403,7 +404,7 @@ void RomakaseUi::open_menu() {
     conf_.load(paths_.conf_path);
     volume_pct_ = read_volume_percent();
     refresh_access();
-    load_update_state();
+    if (!paths_.desktop) load_update_state();
     // Continue Playing is the first list, and its games come from all systems.
     const bool system = selected_game() && systems_[selected_sys_].def.id != "recent";
     menu_scope_ = system ? MenuScope::System : MenuScope::Global;
@@ -459,6 +460,18 @@ void RomakaseUi::build_menu_rows() {
                         {"Connections", {Kind::PadQr, Kind::Bluetooth, Kind::Wifi, Kind::Access}},
                         {"Players", {Kind::Profiles, Kind::Kids}},
                         {"System", {Kind::Update, Kind::Developer, Kind::Reboot, Kind::Poweroff, Kind::Quit}}};
+    }
+    if (paths_.desktop) {
+        // Keep profile and kids-mode restrictions, but never offer appliance actions.
+        for (auto& group : menu_groups_) {
+            std::erase_if(group.rows, [](Kind row) {
+                return row == Kind::Music || row == Kind::WebDropQr || row == Kind::Community ||
+                       row == Kind::PadQr || row == Kind::Bluetooth || row == Kind::Wifi ||
+                       row == Kind::Access || row == Kind::Update || row == Kind::Developer ||
+                       row == Kind::Reboot || row == Kind::Poweroff;
+            });
+        }
+        std::erase_if(menu_groups_, [](const MenuGroup& group) { return group.rows.empty(); });
     }
     menu_group_ = menu_cursor_ = 0;
     for (size_t i = 0; i < menu_groups_.size(); ++i) {
@@ -1233,7 +1246,7 @@ void RomakaseUi::handle_pin_action(Action act, double now_sec) {
 // --- Introduction ---
 
 void RomakaseUi::open_welcome(bool only_once) {
-    if (kids_mode_ || (only_once && conf_.get("ui", "", "welcome") == "done")) return;
+    if (kids_mode_ || (only_once && (paths_.desktop || conf_.get("ui", "", "welcome") == "done"))) return;
     welcome_open_ = true;
     welcome_step_ = WelcomeStep::Buttons;
     welcome_kids_ = false;

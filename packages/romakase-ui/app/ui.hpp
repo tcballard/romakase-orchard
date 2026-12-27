@@ -494,6 +494,7 @@ private:
         bool from_search = false;
         bool game_menu = false; // LÖVE and b2d games have no Game Menu
         bool quit_hint = false;
+        bool touch = false;
         bool menu_button = false; // the M button of the H700 handhelds
     } loading_;
 

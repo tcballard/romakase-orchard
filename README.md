@@ -1,3 +1,5 @@
+**Orchard on iPad mini 4** · [Build Romakase for Omarchy A and test the touchscreen](docs/omarchy-a.md). Keep the Orchard kernel and desktop. The PC and H700 disk images are unsuitable for the iPad.
+
 <p align="center">
   <img alt="RomakaseOS" src="packages/romakase-theme/branding/romakase-logo.png" width="560">
 </p>

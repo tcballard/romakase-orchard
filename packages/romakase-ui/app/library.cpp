@@ -169,7 +169,9 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
 
     for (const auto& def : all_systems()) {
         const fs::path sys_dir = fs::path(paths.roms_dir) / def.id;
-        const fs::path card_dir = fs::path(paths.card_roms_dir) / def.id;
+        // A desktop installation has no second card. Never scan a system
+        // directory relative to the launcher's working directory.
+        const fs::path card_dir = paths.card_roms_dir.empty() ? fs::path{} : fs::path(paths.card_roms_dir) / def.id;
 
         std::unordered_set<std::string> allowed(def.extensions.begin(), def.extensions.end());
         std::vector<fs::path> raw_files;
@@ -178,6 +180,7 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
         // The play history and the saves use the name of the file. When both cards have the same name, the
         // library shows the file of the system card.
         for (const auto& dir : {sys_dir, card_dir}) {
+            if (dir.empty()) continue;
             std::vector<fs::path> found;
             bool has_cue_or_m3u = false;
             for (const auto& entry : fs::directory_iterator(dir, ec)) {
@@ -208,7 +211,7 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             }
         }
         parse_gamelist_xml((fs::path(paths.esde_gamelists_dir) / def.id / "gamelist.xml").string(), xml_meta);
-        parse_gamelist_xml((card_dir / "gamelist.xml").string(), xml_meta);
+        if (!card_dir.empty()) parse_gamelist_xml((card_dir / "gamelist.xml").string(), xml_meta);
         parse_gamelist_xml((sys_dir / "gamelist.xml").string(), xml_meta);
         auto cover_index = build_cover_index(paths.media_dir, def.id);
 
@@ -331,6 +334,7 @@ void InotifyWatcher::reset(const std::string& roms_dir, const std::string& card_
 
     const uint32_t mask = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE;
     for (const auto& dir : {roms_dir, card_roms_dir}) {
+        if (dir.empty()) continue;
         int root_wd = inotify_add_watch(fd_, dir.c_str(), mask);
         if (root_wd >= 0) watch_fds_.push_back(root_wd);
 

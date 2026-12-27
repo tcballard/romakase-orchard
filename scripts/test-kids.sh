@@ -464,6 +464,22 @@ int main(int, char** argv) {
         check("the developer mode keeps the device awake", has(read(paths.conf_path), "system.nosleep=1\n"));
     }
 
+    // An Omarchy desktop session skips the appliance setup and has no
+    // system management pages. The last group is just Quit launcher.
+    {
+        rk::Paths desktop = paths;
+        desktop.desktop = true;
+        desktop.conf_path = data / "desktop.conf";
+        desktop.state_path = data / "desktop.json";
+        desktop.roms_dir = data / "desktop-roms";
+        desktop.card_roms_dir.clear();
+        write(data / "desktop-roms/gba/Pad.gba", "x");
+        Launcher l(desktop);
+        check("desktop starts the only game on the first tap", l.press("a") == "gba/Pad.gba ");
+        l.press("start up a");
+        check("desktop quits straight from the System group", !l.ui.update(l.now + 0.05, 0.05, {Action::Accept}, true, 1, nullptr));
+    }
+
     // The home screen and the menu. The systems are Continue Playing, Romakase and Super Nintendo.
     write(data / "roms/snes/one.sfc", "x");
     write(data / "roms/snes/two.sfc", "x");

@@ -12,6 +12,7 @@
 namespace rk {
 
 struct Paths {
+    bool desktop = false; // Leave system management to the existing Omarchy session.
     std::string roms_dir = "/userdata/roms";
     std::string card_roms_dir = "/mnt/card/roms";                 // the second card, from romakase-card
     std::string media_dir = "/userdata/media";

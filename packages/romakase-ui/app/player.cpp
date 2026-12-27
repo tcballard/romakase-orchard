@@ -443,7 +443,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             const bool need_volume = volume_osd.visible(now_sec);
             char time_left[8];
             const bool need_time = play_time_notice(time_left);
-            if (!need_menu && !need_toast && !need_badge && !need_volume && !need_time && !cfg.show_fps) return;
+            if (!input.touch.enabled() && !need_menu && !need_toast && !need_badge && !need_volume && !need_time && !cfg.show_fps) return;
             if (!ensure_ui()) return;
 
             ui_renderer.begin_overlay(dw, dh);
@@ -502,6 +502,8 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                                 TextAlign::Center);
             }
 
+            input.touch.resize(dw, dh);
+            input.touch.draw(ui_renderer, fonts, active_scheme);
             volume_osd.render(ui_renderer, fonts, active_scheme, now_sec);
 
             ui_renderer.end_frame();
@@ -771,6 +773,11 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
 
             // Automated test exit & capture hooks
             if (max_frames > 0 && static_cast<int>(frame_count) >= max_frames) {
+                if (const char* path = std::getenv("ROMAKASE_PLAY_HUD_SHOT")) {
+                    present_game(dw, dh);
+                    render_hud(dw, dh, false);
+                    video.save_screenshot(path, dw, dh);
+                }
                 if (!auto_shot.empty()) {
                     render_clean_frame_for_capture(dw, dh);
                     video.save_screenshot(auto_shot, dw, dh);
@@ -792,6 +799,8 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                     ui_renderer.begin_overlay(dw, dh);
                     fonts.set_dpi_scale(ui_renderer.dpi_scale());
                     for (int i = 0; i < 6; ++i) pause_menu.render(now_sec); // each frame loads the picture of one slot
+                    input.set_menu_open(true);
+                    input.touch.draw(ui_renderer, fonts, active_scheme);
                     ui_renderer.end_frame();
                     video.save_screenshot(auto_menu_shot, dw, dh);
                 }
