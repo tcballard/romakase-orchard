@@ -23,6 +23,10 @@ done
 mkdir -p "$dest" "$data/applications" "$HOME/.local/bin" "$data/icons/hicolor/256x256/apps"
 if [[ ! . -ef "$dest" ]]; then
     cp -R romakase-ui touch-test romakase-a install.sh fonts scenes defaults.yml LICENSE Pad.gba romakase.png omarchy-a.md "$dest/"
+    if [[ -f love-window.so && -f b2d-window.so ]]; then
+        install -m755 love-window.so b2d-window.so "$dest/"
+        if [[ -d originals ]]; then cp -R originals "$dest/"; fi
+    fi
     if [[ -f JPEG-NOTICE ]]; then install -m644 JPEG-NOTICE "$dest/"; fi
 fi
 games="${ROMAKASE_USERDATA:-$data/romakase}/roms/gba"
@@ -61,4 +65,4 @@ Name=Use physical controller
 """
 (pathlib.Path(sys.argv[2])/'romakase-a.desktop').write_text(entry)
 PY
-echo "Installed. Run $HOME/.local/bin/romakase-a --test-pad"
+echo "Installed. Run $HOME/.local/bin/romakase-a"

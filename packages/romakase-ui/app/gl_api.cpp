@@ -1,6 +1,10 @@
 #include "gl_api.hpp"
 
+#ifdef RK_SDL3
+#include <SDL3/SDL.h>
+#else
 #include <SDL2/SDL.h>
+#endif
 #include <cstdio>
 
 namespace rk {

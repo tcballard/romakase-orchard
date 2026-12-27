@@ -1,6 +1,10 @@
 #pragma once
 
+#ifdef RK_SDL3
+#include <SDL3/SDL.h>
+#else
 #include <SDL2/SDL.h>
+#endif
 #include <array>
 #include <cstdint>
 #include <string_view>

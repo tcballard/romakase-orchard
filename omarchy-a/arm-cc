@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Blood 0.0.22 C/LLVM driver for a Debian ARM64 sysroot, including Box2D.
+set -euo pipefail
+sys=${ARM64_SYSROOT:?Set ARM64_SYSROOT}
+gcc=${ARM64_GCC_DIR:-$(dirname "$(aarch64-linux-gnu-gcc -print-libgcc-file-name)")}
+exec "${CLANG:-clang}" --target=aarch64-linux-gnu --sysroot="$sys" --gcc-install-dir="$gcc" \
+    -fuse-ld=lld -I"$sys/usr/include/freetype2" -L"$sys/usr/lib/aarch64-linux-gnu" "$@"

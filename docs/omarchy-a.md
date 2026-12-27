@@ -4,7 +4,7 @@ This is an experimental user-space port for an iPad mini 4 Wi-Fi (J96, A1538) al
 
 ## Fast path for the ARM64 archive
 
-Use the existing desktop as a normal user. Keep any cable that serves the root filesystem attached. Check that the tablet reports `aarch64`. The archive needs SDL2 (or sdl2-compat), the existing GLES stack, FreeType, WebP, PNG, libsndfile, libarchive, OpenSSL 3, zlib, libstdc++, Python 3 for installation and a separately installed mGBA libretro core. Check availability before changing packages. Never replace the Orchard Mesa stack to install this app.
+Use the existing desktop as a normal user. Keep any cable that serves the root filesystem attached. Check that the tablet reports `aarch64`. The archive needs SDL2 (or sdl2-compat), the existing GLES stack, FreeType, WebP, PNG, libsndfile, libarchive, OpenSSL 3, zlib, libstdc++, Python 3 for installation and a separately installed mGBA libretro core for GBA only. See Originals below for the full kit. Check availability before changing packages. Never replace the Orchard Mesa stack to install this app.
 
 In the directory containing the archive and checksum, extract into a fresh directory. This only writes the app and normal user data.
 
@@ -19,6 +19,46 @@ sha256sum -c --quiet SHA256SUMS
 ```
 
 Stop if a checksum or dependency check fails. The installer verifies the internal manifest when present. The cross-built package uses glibc 2.38 and GLIBCXX_3.4.32 symbols. Check `ldd ./romakase-ui`, `ldd ./touch-test` and `ldd /usr/lib/libretro/mgba_libretro.so` if needed. Never substitute incompatible library symlinks. Use a native build if the installed ABI differs. An archive built with JetBrains Mono included needs no extra system font. The checksum detects damage and does not authenticate the publisher.
+
+## Originals collection
+
+The full ARM64 kit includes 26 playable native games. The smaller build still works without them. The full kit needs the existing desktop libraries plus SDL 3.2 or newer, libOpenGL, libvorbis, mpg123 and OpenAL. b2d needs an OpenGL ES 3.1 or OpenGL 4.5 context. The touch renderer also needs GLES 3 or desktop GL 3.3 for LÖVE. Detecting the libraries does not establish driver support or acceptable speed. The packaged LÖVE 11.5, LuaJIT, libmodplug and Theora decoder stay local to the app. A build without that runtime uses the system's love command. No emulator, BIOS, game download, new service or system install is needed for Originals when those shared libraries are present.
+
+To try the full kit before installing, extract it as above, then run from the app directory in an existing desktop session.
+
+```sh
+./romakase-a --check
+trial=$(mktemp -d)
+ROMAKASE_USERDATA="$trial" ./romakase-a --touch
+```
+
+- Choose **Originals** in the system heading. Swipe or tap a cover, then tap **Play**. Tap A to begin after the title animation. Navigate each game's own menus with the virtual D-pad and buttons. The touch deck emulates a local controller. No system input permissions are needed.
+- In landscape, the single-player button guide sits below the picture. The game may change actions between modes. Hold direction and a button together. **Start** generally pauses, **Hide** hides the pad, and **Pad** restores it. Tap **Exit** twice within two seconds for a normal game quit. The launcher stays available. These games use their own progress and score systems rather than emulator slots. Save locations follow the active profile.
+- To use a physical controller as player one, start in **Controller** mode. A previously connected controller can take the first slot. Support for shared controls varies by game. Local multiplayer, audio, Bluetooth, rotation, responsiveness and sustained play require physical testing.
+- The app reads originals/romakase as its second library. It does not copy games into your personal folders. Local cartridges take precedence on name collisions. Keep executable .b2d files from trusted sources only. Set ROMAKASE_ORIGINALS=0 to hide the collection. Removing the app leaves your separate user data in place.
+- At 2048 × 1536 with the touch deck, the games see a 960 × 540 drawable. This limits the main game target to about a sixth of the display pixels, but effects, offscreen canvases, the overlay and the compositor still cost time. The overlay copies that area to one reusable GPU texture (about 2 MiB), composites it above the controls and restores game GL state. It does not read frames back to the CPU. Profile this on the iPad before changing the resolution. Stop on missing dependencies or a graphics error and keep the existing OS and graphics stack intact.
+
+### Rebuild from the XPS
+
+Use clean b2d and Blood checkouts in addition to the Orchard repository. The builder pins both commits. It gets the ten published demo checksums from upstream's own packaging recipe, compiles ten games from games-b2d, and uses the upstream inclusion rules for six LÖVE archives. Only the explicit fetch switch downloads game binaries. There are no game-specific code patches. The controller, artwork and hint integration stay in the launcher and its optional SDL hooks.
+
+For a cross build, install Blood 0.0.22 on the build host. Provide Clang and LLD, the existing cross-build tools, Python with PyYAML and a Debian ARM64 sysroot with development headers for SDL3, libOpenGL, libvorbis, mpg123 and FreeType. For the private LÖVE runtime, include Debian trixie's love, libluajit-5.1-2, libmodplug1 and libtheoradec1 packages with notices. The packaged build used Clang 19 and GCC 14. Set ARM64_SYSROOT, JETBRAINS_MONO_DIR and optionally ARM64_GCC_DIR (directory containing the cross compiler's libgcc.a) before running these steps.
+
+```sh
+git fetch --no-tags https://github.com/bjarneo/romakase.git main:refs/remotes/upstream/main
+git clone --depth 1 --branch v0.9.0 https://github.com/bjarneo/b2d.git work/b2d-sdk
+git clone --depth 1 --branch v0.0.22 https://github.com/anomalyco/blood.git work/blood-src
+export BLOOD_CC="$PWD/omarchy-a/arm-cc"
+export ORIGINALS_DIR="$PWD/work/originals-arm64"
+./omarchy-a/originals.py --b2d work/b2d-sdk --blood work/blood-src \
+  --programs work/arm-programs --fetch-demos --compile \
+  --love-sysroot "$ARM64_SYSROOT" --out "$ORIGINALS_DIR"
+NATIVE_GAMES=ON ./omarchy-a/cross-arm64.sh
+```
+
+Use a new output directory each time. Omit --compile to reuse trusted compiled games from the same sources, and omit --fetch-demos to work offline. Rebuilding the exact archive from an identical set of binaries is deterministic. Compiler versions and cross environments may change binary output.
+
+For native XPS testing, select --arch x86_64, use separate program and output directories, omit --love-sysroot and use system LÖVE 11.5. Unset BLOOD_CC, set C_INCLUDE_PATH to include FreeType headers for Clang and use a native Linux toolchain. Export ORIGINALS_DIR for that architecture and run NATIVE_GAMES=ON ./omarchy-a/build.sh. With the SDL2 and SDL3 development packages, run ./omarchy-a/test-originals.sh to replay touches in all 26 game processes under offscreen Mesa. The test checks the simultaneous Right and A gamepad events, release and confirmed exit. It does not test full playthroughs or actual touch hardware.
 
 ## Build and test on the tablet
 
@@ -53,7 +93,7 @@ With a single profile the desktop opens the library by default. Tap a profile ca
 - Tap **Search**, type on the keyboard and tap a result or its preview to play. Tap **Close** to dismiss search. Menu groups, settings rows, profile cards, avatars, name keys, kids lists and PIN keys respond directly. Use **Back** to leave a page and **Library** to close the menu. Profile management lets you focus a different profile before switching or editing it.
 - In the pause menu, tap a slot thumbnail to select it. Tap **Save state** or **Load state** to focus that action, then tap the focused row to commit. A thumbnail alone never writes or loads a state. Swipe left or right on a focused state action to reach more slots. Tap **Resume** to continue. In core options, swipe vertically to move through the list, tap a row to cycle its value or swipe horizontally to adjust it.
 - The landscape controls use a reusable 576 × 384 RGBA texture (864 KiB before driver overhead). The player creates it on first use. The bezel follows the actual game viewport. Controller-only mode skips both.
-- The pad is digital and controls player one. Four-button systems use the RetroPad diamond. N64 analogue input, computer keyboards and external LÖVE or b2d games do not have a dedicated touch layout.
+- The pad is digital and controls player one. Four-button systems use the RetroPad diamond. N64 analogue input, computer keyboards and computer mouse input do not have a dedicated touch layout.
 
 ## Cover library
 
@@ -61,7 +101,7 @@ Use the same filenames and folders as the upstream media scanner. For example, a
 
 The shelf is the default touch view. Start directly in the grid with `ROMAKASE_LIBRARY=grid romakase-a`. Set `ROMAKASE_LIBRARY=classic` for the previous touch list. The controller-only launch still uses the upstream list. Favourites, restrictions, search, saves and play history use the existing profile and game records.
 
-To reproduce the preview on a Linux host after building, run `./omarchy-a/preview-library.py out/preview` with Python 3 and PyYAML. The script uses existing game metadata, scenes and screenshots under games/ and games-b2d/. It creates temporary, non-playable entries, invokes the compiled screenshot mode and removes the temporary home. This is a UI test only. These games are not added to the ARM64 archive.
+To reproduce the preview on a Linux host after building, run `./omarchy-a/preview-library.py out/preview` with Python 3 and PyYAML. The script uses existing game metadata, scenes and screenshots under games/ and games-b2d/. It creates temporary, non-playable entries, invokes the compiled screenshot mode and removes the temporary home. This is a UI test only. The temporary entries stay outside the archive. The optional Originals build supplies real programs instead.
 
 ## Tracking upstream
 

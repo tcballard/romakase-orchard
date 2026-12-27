@@ -123,3 +123,22 @@ if(ROMAKASE_TOUCH_TESTS)
     target_link_libraries(touch-test PRIVATE PkgConfig::SDL2)
     add_test(NAME touch COMMAND touch-test)
 endif()
+
+# Reuse the player renderer and input model inside each engine's existing window.
+# Default handheld packages keep their original small FPS/timer hooks.
+option(ROMAKASE_NATIVE_TOUCH "Add the touch deck to native games" OFF)
+if(ROMAKASE_NATIVE_TOUCH)
+    foreach(hook love-window b2d-window)
+        if(TARGET ${hook})
+            target_compile_definitions(${hook} PRIVATE RK_NATIVE_TOUCH)
+            target_include_directories(${hook} PRIVATE third_party)
+            target_sources(${hook} PRIVATE app/native_touch.cpp app/touch.cpp app/touch_draw.cpp
+                           app/gl_api.cpp app/gl_renderer.cpp app/font.cpp)
+            target_link_libraries(${hook} PRIVATE PkgConfig::FREETYPE)
+            target_link_options(${hook} PRIVATE -Wl,--no-undefined)
+        endif()
+    endforeach()
+    if(TARGET b2d-window)
+        target_compile_definitions(b2d-window PRIVATE RK_SDL3)
+    endif()
+endif()

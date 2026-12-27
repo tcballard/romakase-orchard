@@ -19,6 +19,17 @@ case "$ROMAKASE_TOUCH" in
   0) ;;
   *) echo 'ROMAKASE_TOUCH must be 1, hidden or 0' >&2; exit 2 ;;
 esac
+library=()
+if [[ -x $here/love-window.so && -x $here/b2d-window.so ]]; then
+    export ROMAKASE_LOVE_WINDOW="$here/love-window.so" ROMAKASE_B2D_WINDOW="$here/b2d-window.so"
+    if [[ -f $here/originals/romakase/gamelist.xml && ${ROMAKASE_ORIGINALS:-1} != 0 ]]; then
+        library=(--card-roms "$here/originals")
+        export ROMAKASE_ORIGINALS_DIR="$here/originals"
+        if [[ -x $here/originals/runtime/love ]]; then
+            export ROMAKASE_LOVE_RUNTIME="$here/originals/runtime"
+        fi
+    fi
+fi
 data=$ROMAKASE_USERDATA
 mkdir -p "$data"/{system,bios,media,saves,states,screenshots,roms/{gb,gbc,gba,nes,snes,megadrive}}
 case "${1:-}" in
@@ -30,6 +41,23 @@ case "${1:-}" in
         if [[ -r "$ROMAKASE_CORE_DIR/${core}_libretro.so" ]]; then echo "$core installed"
         else echo "$core missing"; fi
     done
+    if (( ${#library[@]} )); then
+        games="$here/originals/romakase"
+        love_bin="${ROMAKASE_LOVE_RUNTIME:+$ROMAKASE_LOVE_RUNTIME/}love"
+        (
+            if [[ -n ${ROMAKASE_LOVE_RUNTIME:-} ]]; then
+                export LD_LIBRARY_PATH="$ROMAKASE_LOVE_RUNTIME${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            fi
+            "$love_bin" --version
+            for elf in "$here"/{love,b2d}-window.so "$games"/*.b2d; do
+                [[ -x "$elf" ]] || { echo "Cannot execute $elf" >&2; exit 1; }
+                deps=$(ldd "$elf")
+                if grep -q 'not found' <<<"$deps"; then echo "$elf: $deps" >&2; exit 1; fi
+            done
+        )
+        echo "Originals runtime libraries found"
+        if [[ ! -r "$ROMAKASE_CORE_DIR/mgba_libretro.so" ]]; then exit 0; fi
+    fi
     [[ -r "$ROMAKASE_CORE_DIR/mgba_libretro.so" ]] || exit 1
     exec "$here/romakase-ui" --configgen --system gba --rom "$here/Pad.gba" --dry-run ;;
   --test-pad)
@@ -41,4 +69,4 @@ case "${1:-}" in
   --play|--configgen) exec "$here/romakase-ui" "$@" ;;
 esac
 exec "$here/romakase-ui" --roms "$data/roms" --media "$data/media" --conf "$ROMAKASE_CONF" \
-  --state "$data/system/state.json" --scenes "$here/scenes" --fonts "$ROMAKASE_FONTS" --bgm "" "$@"
+  --state "$data/system/state.json" --scenes "$here/scenes" --fonts "$ROMAKASE_FONTS" --bgm "" "${library[@]}" "$@"

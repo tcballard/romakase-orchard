@@ -217,7 +217,18 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             }
         }
         parse_gamelist_xml((fs::path(paths.esde_gamelists_dir) / def.id / "gamelist.xml").string(), xml_meta);
-        if (!card_dir.empty()) parse_gamelist_xml((card_dir / "gamelist.xml").string(), xml_meta);
+        if (!card_dir.empty() && (!paths.desktop || def.id != "romakase")) {
+            parse_gamelist_xml((card_dir / "gamelist.xml").string(), xml_meta);
+        } else if (!card_dir.empty()) {
+            // Never apply the bundled kids flag to a user's same-named game.
+            std::unordered_map<std::string, XmlGameMeta> card_meta;
+            parse_gamelist_xml((card_dir / "gamelist.xml").string(), card_meta);
+            for (const auto& file : raw_files) {
+                if (file.parent_path() != card_dir) continue;
+                const auto name = file.filename().string();
+                if (auto i = card_meta.find(name); i != card_meta.end()) xml_meta[name] = std::move(i->second);
+            }
+        }
         parse_gamelist_xml((sys_dir / "gamelist.xml").string(), xml_meta);
         std::unordered_map<std::string, std::string> boxes;
         auto cover_index = build_cover_index(paths.media_dir, def.id, boxes);
@@ -258,6 +269,11 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
 
             if (auto cit = cover_index.find(stem); cit != cover_index.end()) {
                 g.cover_path = cit->second;
+            }
+            if (paths.desktop && def.id == "romakase" && !card_dir.empty() &&
+                p.parent_path() == card_dir && g.cover_path.empty()) {
+                auto shot = card_dir / "screenshots" / (stem + ".png");
+                if (fs::is_regular_file(shot, ec)) g.cover_path = shot.string();
             }
             if (auto box = boxes.find(stem); box != boxes.end()) g.box_path = box->second;
             lib.games.push_back(std::move(g));

@@ -921,6 +921,7 @@ void GlRenderer::draw_tiles(float x, float y, int count, float unit, float head,
     }
 }
 
+#ifndef RK_NATIVE_TOUCH
 bool GlRenderer::save_screenshot(const std::string& path) {
     flush_batch();
     glFinish();
@@ -929,5 +930,6 @@ bool GlRenderer::save_screenshot(const std::string& path) {
     glReadPixels(0, 0, win_w_, win_h_, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
     return write_png_rgba(path, win_w_, win_h_, rgba.data(), true);
 }
+#endif
 
 } // namespace rk

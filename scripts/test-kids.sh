@@ -560,6 +560,27 @@ int main(int, char** argv) {
     setenv(rk::kStopAt, std::to_string(rk::play_clock() + 42.5).c_str(), 1);
     check("the countdown shows the last minute", rk::play_time_notice(text) && std::string(text) == "0:42");
 
+    // The desktop collection must not label a same-named local game as safe.
+    {
+        rk::Paths p = paths;
+        p.desktop = true;
+        p.roms_dir = data / "own";
+        p.card_roms_dir = data / "bundle";
+        write(data / "own/romakase/hop.b2d", "local");
+        write(data / "bundle/romakase/hop.b2d", "packaged");
+        write(data / "bundle/romakase/screenshots/hop.png", "art");
+        write(data / "bundle/romakase/gamelist.xml",
+              "<gameList><game><path>./hop.b2d</path><name>Hop</name><kidgame>true</kidgame></game></gameList>");
+        auto lib = rk::scan_library(p, {});
+        check("own file wins and does not inherit an Originals kids flag or picture", lib.size() == 1 &&
+              lib[0].games.size() == 1 && !lib[0].games[0].kids && lib[0].games[0].cover_path.empty() &&
+              lib[0].games[0].path.starts_with(p.roms_dir) && rk::scan_library(p, {}, true).empty());
+        fs::remove(data / "own/romakase/hop.b2d");
+        lib = rk::scan_library(p, {}, true);
+        check("bundled originals have their own art and metadata", lib.size() == 1 && lib[0].games.size() == 1 &&
+              lib[0].games[0].title == "Hop" && lib[0].games[0].cover_path.ends_with("/screenshots/hop.png"));
+    }
+
     // The second card of a handheld.
     {
         const fs::path both = data / "both";

@@ -10,10 +10,16 @@
 #include <dlfcn.h>
 
 #include "game_window.hpp"
+#ifdef RK_NATIVE_TOUCH
+#include "native_touch.hpp"
+#endif
 
 namespace {
 
-void game_window_size(SDL_Window* window, int* width, int* height) { SDL_GL_GetDrawableSize(window, width, height); }
+void game_window_size(SDL_Window* window, int* width, int* height) {
+    static auto real = reinterpret_cast<decltype(&SDL_GL_GetDrawableSize)>(dlsym(RTLD_NEXT, "SDL_GL_GetDrawableSize"));
+    real(window, width, height);
+}
 
 bool transparent = false;
 bool has_picture = false;
@@ -27,7 +33,13 @@ bool is_press(const SDL_Event& event) {
 
 int SDL_PollEvent(SDL_Event* event) {
     static const auto next = reinterpret_cast<decltype(&SDL_PollEvent)>(dlsym(RTLD_NEXT, "SDL_PollEvent"));
+#ifdef RK_NATIVE_TOUCH
+    rk::native::pump();
+#endif
     while (next(event)) {
+#ifdef RK_NATIVE_TOUCH
+        if (event) rk::native::event(*event);
+#endif
         if (!continued || !event || !is_press(*event)) return 1;
     }
     continued = 0;
@@ -48,9 +60,19 @@ SDL_Window* SDL_CreateWindow(const char* title, int x, int y, int w, int h, Uint
 
 void SDL_GL_SwapWindow(SDL_Window* window) {
     static const auto next = reinterpret_cast<decltype(&SDL_GL_SwapWindow)>(dlsym(RTLD_NEXT, "SDL_GL_SwapWindow"));
+#ifdef RK_NATIVE_TOUCH
+    rk::native::present(window);
+#endif
     draw_over_game(window);
     next(window);
     if (transparent) SDL_SetWindowOpacity(window, 1);
     transparent = false;
     has_picture = true;
 }
+
+#ifdef RK_NATIVE_TOUCH
+void SDL_GL_GetDrawableSize(SDL_Window* w, int* x, int* y) {
+    game_window_size(w,x,y);
+    rk::native::pixels(x,y);
+}
+#endif

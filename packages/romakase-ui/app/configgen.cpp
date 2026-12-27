@@ -308,11 +308,27 @@ int launch_native_game(const std::string& system_id, const std::string& rom_path
         setenv("ROMAKASE_LOVE_COLORS", colors, 1);
         if (cfg.show_fps) setenv("ROMAKASE_LOVE_FPS", "1", 1);
     }
+    if (const char* root = std::getenv("ROMAKASE_ORIGINALS_DIR"); root &&
+        fs::path(rom_abs).parent_path() == fs::path(root) / "romakase") {
+        std::ifstream guide(fs::path(root) / "controls.tsv");
+        const auto key = fs::path(rom_abs).stem().string() + "\t";
+        for (std::string line; std::getline(guide, line); ) {
+            if (line.compare(0, key.size(), key) == 0) {
+                setenv("ROMAKASE_GAME_HINT", line.substr(key.size()).c_str(), 1);
+                break;
+            }
+        }
+    }
     // See love_window.cpp and b2d_window.cpp. A b2d game always needs its library, for the names of the buttons.
     const std::string hooks = b2d ? env_or("ROMAKASE_B2D_WINDOW", "/usr/lib/romakase/b2d-window.so")
                                   : env_or("ROMAKASE_LOVE_WINDOW", "/usr/lib/romakase/love-window.so");
-    if ((b2d || cfg.show_fps || countdown || env_or("ROMAKASE_DISPLAY", "") == "gamescope") && fs::exists(hooks, ec)) {
-        setenv("LD_PRELOAD", hooks.c_str(), 1);
+    if ((b2d || std::getenv("ROMAKASE_OMARCHY_A") || cfg.show_fps || countdown || env_or("ROMAKASE_DISPLAY", "") == "gamescope") && fs::exists(hooks, ec)) {
+        // ld.so splits LD_PRELOAD on spaces and colons, including in home paths.
+        if (std::getenv("ROMAKASE_OMARCHY_A") && hooks.find_first_of(" :") != std::string::npos) {
+            const fs::path hook = fs::absolute(hooks);
+            if (chdir(hook.parent_path().c_str()) != 0) return 1;
+            setenv("LD_PRELOAD", ("./" + hook.filename().string()).c_str(), 1);
+        } else setenv("LD_PRELOAD", hooks.c_str(), 1);
     }
     if (b2d) {
         // Web Drop and a copy over the network do not mark a file as a program.
@@ -322,6 +338,15 @@ int launch_native_game(const std::string& system_id, const std::string& rom_path
         // ENOEXEC is a file for another processor, or a file that is not a program.
         std::fprintf(stderr, "romakase-configgen: cannot start %s: %s\n", rom_abs.c_str(),
                      errno == ENOEXEC ? "this game is not for the processor of this device" : std::strerror(errno));
+        return 127;
+    }
+    if (std::getenv("ROMAKASE_OMARCHY_A") && std::getenv("ROMAKASE_LOVE_RUNTIME")) {
+        const std::string runtime = std::getenv("ROMAKASE_LOVE_RUNTIME");
+        const auto libs = env_or("LD_LIBRARY_PATH", "");
+        setenv("LD_LIBRARY_PATH", (runtime + (libs.empty() ? "" : ":" + libs)).c_str(), 1);
+        const auto exe = runtime + "/love";
+        execl(exe.c_str(), "love", rom_abs.c_str(), static_cast<char*>(nullptr));
+        std::perror("romakase-configgen: bundled love");
         return 127;
     }
     char* argv[] = {const_cast<char*>("love"), const_cast<char*>(rom_abs.c_str()), nullptr};

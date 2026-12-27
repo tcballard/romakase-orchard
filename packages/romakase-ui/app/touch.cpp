@@ -55,7 +55,13 @@ void TouchPad::layout() {
     if (mode_ != Mode::Play) return;
     const float inset = docked() ? 96 : mid - 84;
     buttons_.push_back({inset, 64, 150, 82, visible_ ? "Hide" : "Pad", kToggle});
-    buttons_.push_back({width_ - inset, 64, 150, 82, "Menu", kMenu});
+    buttons_.push_back({width_ - inset, 64, 150, 82,
+#ifdef RK_NATIVE_TOUCH
+        "Exit",
+#else
+        "Menu",
+#endif
+        kMenu});
     if (!visible_) return;
     const float y = height_ - kPadBottom;
     buttons_.push_back({kPadX - 104, y, 110, 110, "<", left});
@@ -127,16 +133,31 @@ TouchGesture TouchPad::take_gesture() {
 
 bool TouchPad::handle(const SDL_Event& e, double now, bool& menu) {
     if (!enabled_) return false;
+#ifdef RK_SDL3
+    if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND || e.type == SDL_EVENT_DID_ENTER_BACKGROUND ||
+        e.type == SDL_EVENT_WINDOW_FOCUS_LOST || e.type == SDL_EVENT_WINDOW_HIDDEN ||
+        e.type == SDL_EVENT_WINDOW_MINIMIZED || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+        e.type == SDL_EVENT_FINGER_CANCELED) clear();
+    constexpr auto press_type = SDL_EVENT_FINGER_DOWN, release_type = SDL_EVENT_FINGER_UP;
+    constexpr auto motion_type = SDL_EVENT_FINGER_MOTION;
+#else
     if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_DIDENTERBACKGROUND ||
         (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
          e.window.event == SDL_WINDOWEVENT_HIDDEN || e.window.event == SDL_WINDOWEVENT_MINIMIZED ||
          e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED))) clear();
-    if (e.type != SDL_FINGERDOWN && e.type != SDL_FINGERMOTION && e.type != SDL_FINGERUP) return false;
+    constexpr auto press_type = SDL_FINGERDOWN, release_type = SDL_FINGERUP, motion_type = SDL_FINGERMOTION;
+#endif
+    if (e.type != press_type && e.type != motion_type && e.type != release_type) return false;
     const auto& p = e.tfinger;
+#ifdef RK_SDL3
+    const auto device = p.touchID, finger = p.fingerID;
+#else
+    const auto device = p.touchId, finger = p.fingerId;
+#endif
     auto f = std::find_if(fingers_.begin(), fingers_.end(), [&](const Finger& a) {
-        return a.active && a.device == p.touchId && a.id == p.fingerId;
+        return a.active && a.device == device && a.id == finger;
     });
-    const bool press = e.type == SDL_FINGERDOWN;
+    const bool press = e.type == press_type;
     if (f == fingers_.end()) {
         if (!press) return true; // Ignore stale motions after focus, mode or layout changes.
         f = std::find_if(fingers_.begin(), fingers_.end(), [](const Finger& a) { return !a.active; });
@@ -146,7 +167,7 @@ bool TouchPad::handle(const SDL_Event& e, double now, bool& menu) {
     if (mode_ != Mode::Play && press) {
         // A second finger must never confirm the first one's choice.
         const bool busy = std::any_of(fingers_.begin(), fingers_.end(), [](auto& a){ return a.active; });
-        *f = {p.touchId, p.fingerId, 0, true, true, false, x, y, now};
+        *f = {device, finger, 0, true, true, false, x, y, now};
         if (busy) {
             for (auto& a : fingers_) if (a.content) a.began = -100;
         }
@@ -158,7 +179,7 @@ bool TouchPad::handle(const SDL_Event& e, double now, bool& menu) {
         f->dx = dx;
         f->dy = dy;
         f->dragged |= std::max(ax, ay) > 24;
-        if (e.type != SDL_FINGERUP) return true;
+        if (e.type != release_type) return true;
         if (f->began >= 0 && !gesture_.kind &&
             (now-f->began < .65 || (mode_ == Mode::Library && f->dragged))) {
             using G = TouchGesture;
@@ -175,9 +196,9 @@ bool TouchPad::handle(const SDL_Event& e, double now, bool& menu) {
         *f = {};
         return true;
     }
-    if (e.type == SDL_FINGERUP) { *f = {}; return true; }
+    if (e.type == release_type) { *f = {}; return true; }
     const int id = hit(x, y);
-    *f = {p.touchId, p.fingerId, 0, true};
+    *f = {device, finger, 0, true};
     if (press && id == kToggle) { visible_ = !visible_; layout(); return true; }
     if (press && id == kMenu) { menu = true; clear(); return true; }
     if (!visible_) return true;

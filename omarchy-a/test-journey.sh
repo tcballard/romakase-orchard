@@ -7,6 +7,7 @@ app=$(realpath "${1:-out/romakase-a}")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME=$tmp ROMAKASE_USERDATA=$tmp/data SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
+export ROMAKASE_ORIGINALS=0
 export ROMAKASE_PLAY_HEADLESS=1 LIBGL_ALWAYS_SOFTWARE=1 ROMAKASE_LIBRARY=shelf
 unset ROMAKASE_PROFILE ROMAKASE_PLAY_FRAMES ROMAKASE_PLAY_HUD_SHOT ROMAKASE_PLAY_MENU_SHOT
 mkdir -p "$tmp/bin" "$ROMAKASE_USERDATA/roms/gba"

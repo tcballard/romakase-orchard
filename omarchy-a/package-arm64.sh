@@ -16,7 +16,9 @@ if [[ -n ${JETBRAINS_MONO_DIR:-} ]]; then
     install -m644 "$JETBRAINS_MONO_DIR"/JetBrainsMono-{Regular,Medium,Bold}.ttf \
         omarchy-a/JetBrainsMono-OFL.txt "$app/fonts/"
 fi
-for file in romakase-ui touch-test; do
+files=(romakase-ui touch-test)
+if [[ -f "$app/b2d-window.so" ]]; then files+=(love-window.so b2d-window.so); fi
+for file in "${files[@]}"; do
     header=$(readelf -h "$app/$file")
     libs=$(readelf -d "$app/$file")
     if [[ $header != *AArch64* || $header != *ELF64* || $libs == *RPATH* || $libs == *RUNPATH* ]]; then
