@@ -128,6 +128,9 @@ struct Overlay {
             if (sw!=tw || sh!=th) {
                 tw=sw; th=sh;
                 glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,tw,th,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+                // The game's back buffer is a finished picture. Its alpha may
+                // be zero, even where its RGB is valid.
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_SWIZZLE_A,GL_ONE);
                 glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
                 glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
                 glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
@@ -138,9 +141,20 @@ struct Overlay {
             const float vw = w/r.dpi_scale(), vh = h/r.dpi_scale();
             const float k = pad.docked() ? std::min((vw-368)/sw,662.f/sh) : std::min(vw/sw,vh/sh);
             const float x=(r.vw()-sw*k)/2, y=(pad.docked()?694.f:r.vh())/2-sh*k/2;
-            r.draw_rect((r.vw()-vw)/2,(r.vh()-vh)/2,vw,vh,sc.bg);
-            r.draw_rect(x-7,y-7,sw*k+14,sh*k+14,sc.selection,10);
-            r.draw_texture(screen,x,y,sw*k,sh*k,{1,1,1,1},0,1,1,0);
+            // Batch the margins and the bezel as solid strips. Avoid shading
+            // the game area twice before covering it with the opaque picture.
+            const float left=(r.vw()-vw)/2, top=(r.vh()-vh)/2;
+            const float width=sw*k, height=sh*k;
+            const float right=x+width, bottom=y+height;
+            glDisable(GL_BLEND);
+            if (y>top) r.draw_rect(left,top,vw,y-top,sc.bg);
+            if (bottom<top+vh) r.draw_rect(left,bottom,vw,top+vh-bottom,sc.bg);
+            if (x>left) r.draw_rect(left,y,x-left,height,sc.bg);
+            if (right<left+vw) r.draw_rect(right,y,left+vw-right,height,sc.bg);
+            r.draw_rect_outline(x-7,y-7,width+14,height+14,7,sc.selection);
+            r.draw_texture(screen,x,y,width,height,{1,1,1,1},0,1,1,0);
+            r.flush_batch();
+            glEnable(GL_BLEND);
         }
         pad.draw(r,fonts,sc);
         if (const char* text=std::getenv("ROMAKASE_GAME_HINT"); text && pad.docked()) {
@@ -231,6 +245,11 @@ void present(SDL_Window* window) {
     static const bool loaded=[] {
         auto get=reinterpret_cast<PFNGLGETSTRINGPROC>(SDL_GL_GetProcAddress("glGetString"));
         const char* version=get ? reinterpret_cast<const char*>(get(GL_VERSION)) : nullptr;
+        if (const char* dbg=std::getenv("ROMAKASE_DEBUG"); dbg && *dbg && std::strcmp(dbg,"0")!=0) {
+            const char* renderer=get ? reinterpret_cast<const char*>(get(GL_RENDERER)) : nullptr;
+            std::fprintf(stderr,"Romakase touch: %s | %s\n",
+                         version ? version : "unknown",renderer ? renderer : "unknown");
+        }
         return version && gl::load(std::strstr(version,"OpenGL ES")!=nullptr);
     }();
     if (!loaded) return;

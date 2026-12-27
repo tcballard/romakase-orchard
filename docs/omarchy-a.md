@@ -38,6 +38,14 @@ ROMAKASE_USERDATA="$trial" ./romakase-a --touch
 - The app reads originals/romakase as its second library. It does not copy games into your personal folders. Local cartridges take precedence on name collisions. Keep executable .b2d files from trusted sources only. Set ROMAKASE_ORIGINALS=0 to hide the collection. Removing the app leaves your separate user data in place.
 - At 2048 × 1536 with the touch deck, the games see a 960 × 540 drawable. This limits the main game target to about a sixth of the display pixels, but effects, offscreen canvases, the overlay and the compositor still cost time. The overlay copies that area to one reusable GPU texture (about 2 MiB), composites it above the controls and restores game GL state. It does not read frames back to the CPU. Profile this on the iPad before changing the resolution. Stop on missing dependencies or a graphics error and keep the existing OS and graphics stack intact.
 
+### Verify the touch overlay on the iPad
+
+The v0.0.1 release predates the following source changes. In a new build the touch overlay draws solid strips around the game and uses a square bezel. It treats the copied frame as opaque even if the game leaves zeroes in the alpha channel. The copy texture and game resolution are unchanged. At 2048 × 1536 with controls visible this avoids shading roughly 2.6 million covered pixels per frame. This is a geometry estimate. Measure frame pacing and memory on hardware before drawing performance conclusions.
+
+Launch a new build with `ROMAKASE_DEBUG=1 ./romakase-a --touch` in the existing desktop session. Each native touch hook prints the GL version and renderer on first presentation. Check Omarchy Dash (LÖVE) first, then Drift and Koi (b2d). Confirm the renderer in each game, check the picture edges with the pad shown and hidden, and compare the same scene with the FPS display enabled. Record the game and launcher RSS separately, along with MemAvailable. Stop on graphics errors and preserve the desktop's driver selection.
+
+On a development host with a native `NATIVE_GAMES=ON` build, SDL2, SDL3 and GLES development files, run `./omarchy-a/test-deck.sh`. It exercises both overlays on offscreen Mesa without game binaries. It checks the simulated 2048 × 1536 screen, 960 × 540 drawable, frame opacity, margins, bezel and GL state restoration.
+
 ### Rebuild from the XPS
 
 Use clean b2d and Blood checkouts in addition to the Orchard repository. The builder pins both commits. It gets the ten published demo checksums from upstream's own packaging recipe, compiles ten games from games-b2d, and uses the upstream inclusion rules for six LÖVE archives. Only the explicit fetch switch downloads game binaries. There are no game-specific code patches. The controller, artwork and hint integration stay in the launcher and its optional SDL hooks.
