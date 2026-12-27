@@ -396,6 +396,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         double next_auto_try = 0.0;
 
         PauseMenu pause_menu(cfg, core, states, ui_renderer, fonts);
+        pause_menu.enable_touch(input.touch.enabled());
         VolumeOsd volume_osd;
         const Scheme& active_scheme = all_schemes()[static_cast<size_t>(find_scheme_index(cfg.scheme_id))];
 
@@ -437,7 +438,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                 // Keep the picture between the shoulders and above the D-pad.
                 // The normal scaler still handles aspect ratio and integer fit.
                 const int side = dh / 6;
-                const ViewportRect screen{side, dh / 54, dw - 2 * side, dh * 11 / 18};
+                const ViewportRect screen{side, dh / 54, dw - 2 * side, dh * 3 / 5};
                 video.present(dw, dh, frame_count, &screen, 0, active_scheme.bg);
                 return;
             }
@@ -458,6 +459,16 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             ui_renderer.begin_overlay(dw, dh);
             fonts.set_dpi_scale(ui_renderer.dpi_scale());
 
+            if (input.touch.docked() && !need_menu) {
+                // Trace the actual scaled image, including integer scaling and narrow cores.
+                const auto vp = video.viewport();
+                const float s = 1080.f/dh;
+                if (vp.w > 0 && vp.h > 0) {
+                    const float x = vp.x*s, y = (dh-vp.y-vp.h)*s, w = vp.w*s, h = vp.h*s;
+                    ui_renderer.draw_rect_outline(x-16,y-16,w+32,h+32,16,mix(active_scheme.bg,Color{},.68f));
+                    ui_renderer.draw_rect(x-15,y+h+16,w+30,2,active_scheme.fg.with_alpha(.24f));
+                }
+            }
             if (cfg.show_fps && !pause_menu.is_open()) {
                 char fbuf[32];
                 std::snprintf(fbuf, sizeof(fbuf), "%.1f FPS", fps_smooth);
@@ -511,7 +522,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                                 TextAlign::Center);
             }
 
-            input.touch.draw(ui_renderer, fonts, active_scheme);
+            if (!need_menu) input.touch.draw(ui_renderer, fonts, active_scheme);
             volume_osd.render(ui_renderer, fonts, active_scheme, now_sec);
 
             ui_renderer.end_frame();

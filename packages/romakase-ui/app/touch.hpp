@@ -7,7 +7,6 @@
 #include <vector>
 
 namespace rk {
-enum class Action;
 class GlRenderer;
 class FontManager;
 struct Scheme;
@@ -19,7 +18,7 @@ struct TouchGesture {
 };
 
 // Normalised SDL finger coordinates, independent of Wayland's output scale.
-// Launcher and pause menus use the same navigation strip.
+// Outside gameplay only release gestures are emitted.
 class TouchPad {
 public:
     enum class Mode { Library, Play, Pause };
@@ -30,8 +29,7 @@ public:
     void resize(int width, int height);
     void set_mode(Mode mode);
     void clear();
-    bool handle(const SDL_Event& event, double now, std::vector<Action>& actions, bool& menu);
-    void repeat(double now, std::vector<Action>& actions);
+    bool handle(const SDL_Event& event, double now, bool& menu);
     uint16_t read_pad();
     TouchGesture take_gesture() { auto result = gesture_; gesture_ = {}; return result; }
     bool docked() const { return enabled_ && visible_ && mode_ == Mode::Play && width_ >= 1320 && width_ <= 2160; }
@@ -46,7 +44,6 @@ private:
     struct Finger {
         SDL_TouchID device{};
         SDL_FingerID id{};
-        int button = -1;
         uint16_t bits = 0;
         bool active = false;
         bool content = false, dragged = false;
@@ -65,7 +62,6 @@ private:
     std::array<Finger, 16> fingers_{};
     std::vector<Button> buttons_;
     uint16_t pulse_ = 0;
-    double next_repeat_ = 0;
     static constexpr int kToggle = 16, kMenu = 17;
     static constexpr float kPadX = 205, kPadBottom = 219;
 };

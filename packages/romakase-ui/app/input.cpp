@@ -139,7 +139,7 @@ bool InputManager::poll(double now_seconds, std::vector<Action>& out_actions) {
 
     bool unused = false;
     while (SDL_PollEvent(&ev)) {
-        if (touch.handle(ev, now_seconds, out_actions, unused)) { activity = true; continue; }
+        if (touch.handle(ev, now_seconds, unused)) { activity = true; continue; }
         switch (ev.type) {
             case SDL_QUIT:
                 out_actions.push_back(Action::Quit);
@@ -268,7 +268,6 @@ bool InputManager::poll(double now_seconds, std::vector<Action>& out_actions) {
         next_repeat_ = now_seconds + interval;
     }
 
-    touch.repeat(now_seconds, out_actions);
     return activity;
 }
 

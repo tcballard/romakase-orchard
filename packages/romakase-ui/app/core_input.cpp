@@ -343,7 +343,7 @@ void CoreInput::poll(double now_sec, HotkeyState& out_hk, std::vector<Action>& o
 
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
-        if (touch.handle(ev, now_sec, out_menu, out_hk.menu_toggle)) continue;
+        if (touch.handle(ev, now_sec, out_hk.menu_toggle)) continue;
         switch (ev.type) {
             case SDL_QUIT:
                 out_hk.quit = true;
@@ -497,7 +497,6 @@ void CoreInput::poll(double now_sec, HotkeyState& out_hk, std::vector<Action>& o
     }
 
     if (menu_open_) {
-        touch.repeat(now_sec, out_menu);
         if (menu_active_dir_ != MenuDir::None && now_sec >= menu_next_repeat_) {
             out_menu.push_back(menu_dir_action(static_cast<int>(menu_active_dir_)));
             ++menu_repeat_count_;

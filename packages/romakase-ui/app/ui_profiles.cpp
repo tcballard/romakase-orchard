@@ -192,6 +192,14 @@ void RomakaseUi::render_profiles_page(const MenuGeom& g) {
     draw_page_title(g, "Profiles");
     float y = 164.0f;
     const auto row = [&](int index, const std::string& label, const std::string& value) {
+        if (touch_ui_ && !profile_delete_) {
+            const float x = g.text_x(y)-100;
+            targets_.push_back({x,y,g.text_right(y)-x,66,[this,index] {
+                const bool focused = profile_cursor_ == index;
+                profile_cursor_ = index;
+                return focused || index >= int(profiles_.size()) ? Action::Accept : Action::None;
+            }});
+        }
         y = draw_page_row(g, y, 66.0f, index == profile_cursor_, label, value) + 8.0f;
     };
     for (size_t i = 0; i < profiles_.size(); ++i) {
@@ -431,6 +439,8 @@ void RomakaseUi::render_avatars() {
     const float left = vw * 0.5f - (kAvatarColumns - 1) * 0.5f * pitch_x, top = 212.0f;
     static_assert(rows == 5);
     const auto place = [&](int i, float size) {
+        if (touch_ui_) targets_.push_back({left+(i%kAvatarColumns-.5f)*pitch_x, top+(i/kAvatarColumns-.5f)*pitch_y,
+            pitch_x,pitch_y,[this,i] { avatar_cursor_ = i; return Action::Accept; }});
         draw_avatar(i, left + (i % kAvatarColumns) * pitch_x, top + (i / kAvatarColumns) * pitch_y, size);
     };
     const float sx = left + (avatar_cursor_ % kAvatarColumns) * pitch_x, sy = top + (avatar_cursor_ / kAvatarColumns) * pitch_y;

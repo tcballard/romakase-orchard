@@ -125,7 +125,10 @@ std::string count_minutes(int minutes) {
 RomakaseUi::RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts,
                        TextureCache& textures, AudioPlayer& audio)
     : paths_(std::move(paths)), renderer_(renderer), fonts_(fonts),
-      textures_(textures), audio_(audio) {}
+      textures_(textures), audio_(audio) {
+    const char* value = std::getenv("ROMAKASE_TOUCH");
+    touch_ui_ = value && (std::string_view(value) == "1" || std::string_view(value) == "hidden");
+}
 
 RomakaseUi::~RomakaseUi() = default;
 
@@ -250,7 +253,7 @@ void RomakaseUi::init_library(ViewMode initial_view) {
     watcher_.reset(paths_.roms_dir, paths_.card_roms_dir);
 
     deselect_game();
-    if (initial_view == ViewMode::Gamelist && !systems_.empty()) view_ = ViewMode::Gamelist;
+    if ((touch_ui_ || initial_view == ViewMode::Gamelist) && !systems_.empty()) view_ = ViewMode::Gamelist;
     details_anim_ = has_details() ? 1.0f : 0.0f;
 }
 
@@ -292,7 +295,7 @@ void RomakaseUi::rescan_library() {
     }
 
     rebuild_game_filter();
-    if (systems_[selected_sys_].def.id == "recent") view_ = ViewMode::Gamelist;
+    if (touch_ui_ || systems_[selected_sys_].def.id == "recent") view_ = ViewMode::Gamelist;
 }
 
 // Shows the system again. Continue Playing keeps its game, because it has no picture of its own.
@@ -357,6 +360,7 @@ void RomakaseUi::select_system(int new_index, int delta_hint) {
     if (wrapped == selected_sys_) return;
     selected_sys_ = wrapped;
     deselect_game();
+    if (touch_ui_) view_ = ViewMode::Gamelist;
     game_anim_ = 0.0f;
     if (n > 1) {
         sys_anim_ = std::clamp(sys_anim_ + static_cast<float>(delta_hint), -2.5f, 2.5f);
@@ -1746,12 +1750,8 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
     // Route taps through normal launch, play-time and confirmation handling.
     // A modal or a controller event always wins over the touch surface.
     std::vector<Action> direct;
-    if (gesture.kind && actions.empty() && typed.empty() && picker_ != Picker::Avatar &&
-        !search_open_ && !welcome_open_ && !community_.open) {
-        Action a = Action::None;
-        if (picker_ == Picker::Profile && !menu_open_) a = profile_touch(gesture);
-        else if (menu_open_ && menu_page_ == MenuPage::Main) a = menu_touch(gesture);
-        else if (!menu_open_ && menu_anim_ < .01f && !filtered_games_.empty()) a = home_touch(gesture);
+    if (gesture.kind && actions.empty() && typed.empty()) {
+        const Action a = touch_action(gesture);
         if (a != Action::None) direct.push_back(a);
     }
     for (Action act : direct.empty() ? actions : direct) {
@@ -1971,7 +1971,98 @@ bool RomakaseUi::is_animating() const {
            (menu_anim_ > 0.0f && menu_anim_ < 1.0f) || textures_.has_pending() || async_busy_;
 }
 
+Action RomakaseUi::touch_action(TouchGesture t) {
+    using G = TouchGesture;
+    if (t.kind == G::Tap && (t.y < 0 || t.y >= GlRenderer::VH || t.x < 0 || t.x >= renderer_.vw()))
+        return Action::None;
+    if (menu_open_ && picker_ != Picker::Avatar && menu_anim_ < .95f) return Action::None;
+    if (t.kind == G::Tap) {
+        for (auto it = targets_.rbegin(); it != targets_.rend(); ++it) {
+            if (t.x >= it->x && t.x < it->x + it->w && t.y >= it->y && t.y < it->y + it->h)
+                return it->action();
+        }
+    }
+    if (picker_ == Picker::Avatar) return t.kind == G::SwipeRight ? Action::Back : Action::None;
+    if (picker_ == Picker::Profile && !menu_open_) return profile_touch(t);
+    if (search_open_) {
+        if (t.kind == G::SwipeUp) return search_in_results_ ? Action::Down : Action::PageNext;
+        if (t.kind == G::SwipeDown) return search_in_results_ ? Action::Up : Action::PagePrev;
+        return t.kind == G::SwipeRight ? Action::Menu : Action::None;
+    }
+    if (menu_open_) {
+        if (menu_page_ == MenuPage::Main) return menu_touch(t);
+        if (t.kind == G::SwipeRight) return Action::Back;
+        if (menu_page_ == MenuPage::KidsGames || menu_page_ == MenuPage::Profiles) {
+            if (t.kind == G::SwipeUp) return Action::Down;
+            if (t.kind == G::SwipeDown) return Action::Up;
+        }
+        return Action::None;
+    }
+    if (menu_anim_ > .01f) return Action::None;
+    if (welcome_open_ || community_.open) {
+        if (t.kind == G::SwipeUp) return Action::Down;
+        if (t.kind == G::SwipeDown) return Action::Up;
+        if (t.kind == G::SwipeRight) return Action::Left;
+        if (t.kind == G::SwipeLeft) return Action::Right;
+        return Action::None;
+    }
+    return filtered_games_.empty() ? Action::None : home_touch(t);
+}
+
+void RomakaseUi::touch_button(float x, float y, float w, const char* text, Action action, bool primary) {
+    const Scheme& sc = scheme();
+    const auto ink = primary ? sc.bg : sc.bright_fg;
+    renderer_.draw_rect(x, y, w, 92, primary ? sc.accent : sc.selection, 18);
+    if (action == Action::ActionY && !*text) {
+        const auto* game = selected_game();
+        draw_icon(renderer_, kHeartIcon, x+w/2-25, y+46, 50, game && game->favorite ? sc.accent : sc.fg);
+    } else {
+        fonts_.draw_text(renderer_, FontWeight::Display, 48, text, x+w/2, y+46, ink, TextAlign::Center, w-18);
+    }
+    targets_.push_back({x,y,w,92,[action]{ return action; }});
+}
+
+void RomakaseUi::render_touch_actions() {
+    const float w = renderer_.vw();
+    constexpr float y = 966;
+    if (picker_ == Picker::Avatar) {
+        touch_button(42, y, 208, "Cancel", Action::Back);
+    } else if (picker_ == Picker::Profile && !menu_open_) {
+        if (profile_cursor_ < int(profiles_.size())) touch_button(42, y, 210, "Avatar", Action::ActionY);
+    } else if (search_open_) {
+        touch_button(42, y, 198, "Close", Action::Menu);
+        if (systems_.size() > 1 && systems_[selected_sys_].def.id != "recent")
+            touch_button(w-382, y, 340, search_all_systems_ ? "This system" : "All systems", Action::Filter);
+    } else if (menu_open_) {
+        const bool root = menu_page_ == MenuPage::Main && !menu_in_rows_;
+        touch_button(42, y, 210, root ? "Library" : "Back", Action::Back);
+        if (menu_page_ == MenuPage::KidsGames && kids_setup_) touch_button(w-252, y, 210, "Next", Action::Menu, true);
+        if (menu_page_ == MenuPage::Profiles && profile_delete_)
+            touch_button(w-352, y, 310, "Delete profile", Action::Accept, true);
+        else if (menu_page_ == MenuPage::Profiles && profile_cursor_ < int(profiles_.size())) {
+            touch_button(272, y, 192, "Rename", Action::ActionY);
+            touch_button(484, y, 192, "Avatar", Action::Filter);
+            const auto& id = profiles_[profile_cursor_].id;
+            if (id != kMainProfile && id != profile_) touch_button(696, y, 192, "Delete", Action::ActionX);
+        }
+    } else if (welcome_open_ || community_.open) {
+        touch_button(42, y, 198, "Back", Action::Back);
+        touch_button(w-252, y, 210, welcome_open_ ? "Next" : "Select", Action::Accept, true);
+    } else if (menu_anim_ < .01f) {
+        touch_button(36, 30, 184, "Menu", Action::Menu);
+        if (filtered_games_.empty()) {
+            touch_button(w-252, y, 210, "Rescan", Action::Rescan);
+            return;
+        }
+        touch_button(236, 30, 192, "Search", Action::ActionX);
+        const float right = w < kWideMin ? w-42 : w-422;
+        touch_button(right-412, y-8, 106, "", Action::ActionY);
+        touch_button(right-286, y-8, 286, "Play", Action::Accept, true);
+    }
+}
+
 void RomakaseUi::render(double now_sec) {
+    targets_.clear();
     if (picker_ == Picker::Avatar) {
         render_avatars();
     } else if (picker_ == Picker::Profile) {
@@ -1996,7 +2087,8 @@ void RomakaseUi::render(double now_sec) {
         render_search_overlay();
     }
 
-    render_hints();
+    if (touch_ui_) render_touch_actions();
+    else render_hints();
     render_toast(now_sec);
 
     if (screensaver_dim_ > 0.005f) {
@@ -2177,6 +2269,7 @@ void RomakaseUi::render_qr_modal() {
 }
 
 void RomakaseUi::render_pin_overlay() {
+    targets_.clear();
     const Scheme& sc = scheme();
     const bool create = pin_purpose_ == PinPurpose::Create;
     constexpr float kW = 520.0f, kH = 560.0f, kPad = 32.0f, kGap = 10.0f, kKeyH = 76.0f;
@@ -2209,6 +2302,9 @@ void RomakaseUi::render_pin_overlay() {
             const bool on = r == pin_row_ && c == pin_col_;
             const bool ready = r < 3 || c < 2 || pin_.size() == kPinDigits;
             const float x = bx + kPad + c * (key_w + kGap), y = by + 176.0f + r * (kKeyH + kGap);
+            if (touch_ui_) targets_.push_back({x,y,key_w,kKeyH,[this,r,c] {
+                pin_row_ = r; pin_col_ = c; return Action::Accept;
+            }});
             renderer_.draw_rect(x, y, key_w, kKeyH, on ? sc.accent : sc.selection);
             fonts_.draw_text(renderer_, FontWeight::Bold, r == 3 && c != 1 ? 24.0f : 30.0f, kPinKeys[r][c], x + key_w * 0.5f,
                              y + kKeyH * 0.5f, on ? sc.bg : ready ? sc.bright_fg : sc.dark_fg, TextAlign::Center);
@@ -2531,14 +2627,15 @@ bool RomakaseUi::handle_search_action(Action act, double now_sec, LaunchRequest*
 }
 
 void RomakaseUi::render_search_overlay() {
+    targets_.clear();
     const Scheme& sc = scheme();
     const float vw = renderer_.vw();
-    renderer_.draw_rect(0.0f, 0.0f, vw, kFooterY, sc.bg.with_alpha(0.84f));
+    renderer_.draw_rect(0.0f, 0.0f, vw, touch_ui_ ? GlRenderer::VH : kFooterY, sc.bg.with_alpha(0.84f));
 
     const float box_w = std::min(1160.0f, vw - 48.0f);
-    const float box_h = 776.0f;
+    const float box_h = touch_ui_ ? 904.0f : 776.0f;
     const float bx = (vw - box_w) * 0.5f;
-    const float by = kHeaderH + (kFooterY - kHeaderH - box_h) * 0.5f;
+    const float by = touch_ui_ ? 32.0f : kHeaderH + (kFooterY - kHeaderH - box_h) * 0.5f;
     const float pad = 26.0f;
     const float inner_w = box_w - pad * 2.0f;
 
@@ -2595,13 +2692,16 @@ void RomakaseUi::render_search_overlay() {
             const auto& g = sys.games[static_cast<size_t>(hit.game_idx)];
             const bool active = (idx == search_cursor_);
             const float ry = res_y + 6.0f + i * row_h;
+            if (touch_ui_) targets_.push_back({bx+pad,ry,list_w,row_h,[this,index=start+i] {
+                search_in_results_ = true; search_cursor_ = index; return Action::Accept;
+            }});
             if (active) {
                 Color row_bg = search_in_results_ ? sc.accent : sc.selection;
                 renderer_.draw_rect(bx + pad + 6.0f, ry + 2.0f, list_w - 12.0f, row_h - 4.0f, row_bg);
             }
             const Color title_col = (active && search_in_results_) ? sc.bg : (active ? sc.bright_fg : sc.fg);
             const float tag_w = search_all_systems_ ? 100.0f : 0.0f;
-            fonts_.draw_text(renderer_, active ? FontWeight::Bold : FontWeight::Medium, 22.0f, g.title,
+            fonts_.draw_text(renderer_, active ? FontWeight::Bold : FontWeight::Medium, touch_ui_ ? 28.0f : 22.0f, g.title,
                              bx + pad + 18.0f, ry + row_h * 0.5f, title_col, TextAlign::Left,
                              list_w - 36.0f - tag_w);
             if (search_all_systems_) {
@@ -2617,6 +2717,9 @@ void RomakaseUi::render_search_overlay() {
     renderer_.draw_rect(prev_x, res_y, prev_w, res_h, well);
     renderer_.draw_rect_outline(prev_x, res_y, prev_w, res_h, 1.0f, sc.muted);
     if (n_hits > 0) {
+        if (touch_ui_) targets_.push_back({prev_x,res_y,prev_w,res_h,[this] {
+            search_in_results_ = true; return Action::Accept;
+        }});
         const SearchHit hit = search_hits_[static_cast<size_t>(search_cursor_)];
         const auto& sys = systems_[static_cast<size_t>(hit.sys_idx)];
         const auto& g = sys.games[static_cast<size_t>(hit.game_idx)];
@@ -2638,7 +2741,7 @@ void RomakaseUi::render_search_overlay() {
     const float key_gap = 7.0f;
     const float grid_x = bx + pad;
     const float grid_y = res_y + res_h + 18.0f;
-    const float key_h = 54.0f;
+    const float key_h = touch_ui_ ? 79.0f : 54.0f;
     const float key_w = (inner_w - key_gap * 9.0f) / 10.0f;
 
     for (int r = 0; r < 4; ++r) {
@@ -2646,8 +2749,11 @@ void RomakaseUi::render_search_overlay() {
             const bool foc = (!search_in_results_ && search_row_ == r && search_col_ == c);
             const float kx = grid_x + c * (key_w + key_gap);
             const float ky = grid_y + r * (key_h + key_gap);
+            if (touch_ui_) targets_.push_back({kx,ky,key_w,key_h,[this,r,c] {
+                search_in_results_ = false; search_row_ = r; search_col_ = c; return Action::Accept;
+            }});
             renderer_.draw_rect(kx, ky, key_w, key_h, foc ? sc.accent : sc.selection);
-            fonts_.draw_text(renderer_, FontWeight::Bold, 23.0f, std::string(1, kSearchKeys[r][c]),
+            fonts_.draw_text(renderer_, FontWeight::Bold, touch_ui_ ? 32.0f : 23.0f, std::string(1, kSearchKeys[r][c]),
                              kx + key_w * 0.5f, ky + key_h * 0.5f,
                              foc ? sc.bg : sc.bright_fg, TextAlign::Center);
         }
@@ -2658,16 +2764,20 @@ void RomakaseUi::render_search_overlay() {
     for (int c = 0; c < 4; ++c) {
         const bool foc = (!search_in_results_ && search_row_ == 4 && search_col_ == c);
         const float kx = grid_x + c * (act_w + key_gap);
+        if (touch_ui_) targets_.push_back({kx,ay,act_w,key_h,[this,c] {
+            search_in_results_ = false; search_row_ = 4; search_col_ = c; return Action::Accept;
+        }});
         const bool disabled = (c == 3 && n_hits == 0);
         Color fill = foc ? sc.accent : sc.selection;
         Color fg = foc ? sc.bg : (disabled ? sc.muted : sc.bright_fg);
         renderer_.draw_rect(kx, ay, act_w, key_h, fill);
-        fonts_.draw_text(renderer_, FontWeight::Bold, 20.0f, kSearchActionLabels[c],
+        fonts_.draw_text(renderer_, FontWeight::Bold, touch_ui_ ? 26.0f : 20.0f, kSearchActionLabels[c],
                          kx + act_w * 0.5f, ay + key_h * 0.5f, fg, TextAlign::Center);
     }
 }
 
 void RomakaseUi::render_osk_overlay() {
+    targets_.clear();
     const Scheme& sc = scheme();
     const float vw = renderer_.vw();
     float box_w = std::min(1020.0f, vw - 48.0f);
@@ -2709,6 +2819,9 @@ void RomakaseUi::render_osk_overlay() {
             bool foc = (osk_row_ == r && osk_col_ == c);
             float kx = grid_x + c * (key_w + key_gap);
             float ky = grid_y + r * (key_h + key_gap);
+            if (touch_ui_) targets_.push_back({kx,ky,key_w,key_h,[this,r,c] {
+                osk_row_ = r; osk_col_ = c; return Action::Accept;
+            }});
             renderer_.draw_rect(kx, ky, key_w, key_h, foc ? sc.accent : sc.selection);
             fonts_.draw_text(renderer_, FontWeight::Bold, 22.0f, std::string(1, row_str[c]),
                              kx + key_w * 0.5f, ky + key_h * 0.5f,
@@ -2721,6 +2834,9 @@ void RomakaseUi::render_osk_overlay() {
     for (int c = 0; c < 5; ++c) {
         bool foc = (osk_row_ == 4 && osk_col_ == c);
         float kx = grid_x + c * (act_w + key_gap);
+        if (touch_ui_) targets_.push_back({kx,ay,act_w,key_h,[this,c] {
+            osk_row_ = 4; osk_col_ = c; return Action::Accept;
+        }});
         Color fill = foc ? sc.accent : ((c == 0 && osk_shift_) ? sc.muted : sc.selection);
         renderer_.draw_rect(kx, ay, act_w, key_h, fill);
         const char* label = c != 3 ? kOskActionLabels[c] : wifi ? "CONNECT" : create || name ? "SAVE" : "NEXT";

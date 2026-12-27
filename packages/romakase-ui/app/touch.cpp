@@ -1,5 +1,4 @@
 #include "touch.hpp"
-#include "input.hpp"
 #include "libretro.h"
 
 #include <algorithm>
@@ -11,8 +10,7 @@ namespace {
 constexpr uint16_t bit(int id) { return static_cast<uint16_t>(1u << id); }
 constexpr int up = RETRO_DEVICE_ID_JOYPAD_UP, down = RETRO_DEVICE_ID_JOYPAD_DOWN;
 constexpr int left = RETRO_DEVICE_ID_JOYPAD_LEFT, right = RETRO_DEVICE_ID_JOYPAD_RIGHT;
-constexpr Action nav[] = {Action::Left, Action::Up, Action::Down, Action::Right,
-                          Action::ActionX, Action::ActionY, Action::Menu, Action::Back, Action::Accept};
+
 }
 
 TouchPad::TouchPad(Mode mode) : mode_(mode) {
@@ -48,21 +46,13 @@ void TouchPad::clear() {
     gesture_ = {};
     fingers_ = {};
     pulse_ = 0;
-    next_repeat_ = 0;
 }
 
 void TouchPad::layout() {
     clear();
     buttons_.clear();
     const float mid = width_ / 2;
-    if (mode_ != Mode::Play) {
-        constexpr const char* labels[] = {"<", "^", "v", ">", "Search", "Star", "Menu", "Back", "OK"};
-        constexpr const char* pause[] = {"<", "^", "v", ">", "Pg-", "Pg+", "Play", "Back", "OK"};
-        const float step = std::min(width_ / 9.f, 162.f);
-        for (int i = 0; i < 9; ++i)
-            buttons_.push_back({mid + (i - 4) * step, height_ - 50, step - 8, 82, mode_ == Mode::Pause ? pause[i] : labels[i], i});
-        return;
-    }
+    if (mode_ != Mode::Play) return;
     const float inset = docked() ? 96 : mid - 84;
     buttons_.push_back({inset, 64, 150, 82, visible_ ? "Hide" : "Pad", kToggle});
     buttons_.push_back({width_ - inset, 64, 150, 82, "Menu", kMenu});
@@ -123,7 +113,7 @@ uint16_t TouchPad::read_pad() {
     return result;
 }
 
-bool TouchPad::handle(const SDL_Event& e, double now, std::vector<Action>& actions, bool& menu) {
+bool TouchPad::handle(const SDL_Event& e, double now, bool& menu) {
     if (!enabled_) return false;
     if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_DIDENTERBACKGROUND ||
         (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
@@ -141,11 +131,10 @@ bool TouchPad::handle(const SDL_Event& e, double now, std::vector<Action>& actio
         if (f == fingers_.end()) return true;
     }
     const float x = p.x * width_, y = p.y * height_;
-    const int id = hit(x, y);
-    if (mode_ != Mode::Play && press && id < 0 && y < height_ - 100) {
+    if (mode_ != Mode::Play && press) {
         // A second finger must never confirm the first one's choice.
         const bool busy = std::any_of(fingers_.begin(), fingers_.end(), [](auto& a){ return a.active; });
-        *f = {p.touchId, p.fingerId, -1, 0, true, true, false, x, y, now};
+        *f = {p.touchId, p.fingerId, 0, true, true, false, x, y, now};
         if (busy) {
             for (auto& a : fingers_) if (a.content) a.began = -100;
         }
@@ -156,7 +145,7 @@ bool TouchPad::handle(const SDL_Event& e, double now, std::vector<Action>& actio
         const float ax = std::abs(dx), ay = std::abs(dy);
         f->dragged |= std::max(ax, ay) > 24;
         if (e.type != SDL_FINGERUP) return true;
-        if (now - f->began < 0.65 && y < height_ - 100 && !gesture_.kind) {
+        if (now - f->began < 0.65 && !gesture_.kind) {
             using G = TouchGesture;
             if (!f->dragged) {
                 gesture_ = {G::Tap, x - std::max(0.f, width_ - 2560.f) / 2, y - (height_ - 1080.f) / 2};
@@ -170,20 +159,8 @@ bool TouchPad::handle(const SDL_Event& e, double now, std::vector<Action>& actio
         return true;
     }
     if (e.type == SDL_FINGERUP) { *f = {}; return true; }
-    if (press && mode_ != Mode::Play)
-        for (auto& a : fingers_) if (a.content) a.began = -100;
-    const int previous = f->button;
-    *f = {p.touchId, p.fingerId, id, 0, true};
-    if (mode_ != Mode::Play) {
-        if (id >= 0 && (press || (id < 4 && previous != id))) {
-            if (mode_ == Mode::Pause && nav[id] == Action::Menu) menu = true;
-            else if (mode_ == Mode::Pause && (id == 4 || id == 5))
-                actions.push_back(id == 4 ? Action::PagePrev : Action::PageNext);
-            else actions.push_back(nav[id]);
-            next_repeat_ = now + 0.34;
-        }
-        return true;
-    }
+    const int id = hit(x, y);
+    *f = {p.touchId, p.fingerId, 0, true};
     if (press && id == kToggle) { visible_ = !visible_; layout(); return true; }
     if (press && id == kMenu) { menu = true; clear(); return true; }
     if (!visible_) return true;
@@ -191,17 +168,6 @@ bool TouchPad::handle(const SDL_Event& e, double now, std::vector<Action>& actio
     if (!f->bits && id >= 0 && id < 16) f->bits = bit(id);
     if (press) pulse_ |= f->bits;
     return true;
-}
-
-void TouchPad::repeat(double now, std::vector<Action>& actions) {
-    if (!enabled_ || mode_ == Mode::Play || now < next_repeat_) return;
-    for (const auto& f : fingers_) {
-        if (f.active && f.button >= 0 && f.button < 4) {
-            actions.push_back(nav[f.button]);
-            next_repeat_ = now + 0.105;
-            break;
-        }
-    }
 }
 
 } // namespace rk

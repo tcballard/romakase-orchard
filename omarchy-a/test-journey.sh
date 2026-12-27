@@ -26,8 +26,12 @@ extern "C" int SDL_PollEvent(SDL_Event *e) {
     if (next(e)) return 1;
     if (!e) return 0;
     static const bool game = std::getenv("ROMAKASE_PROFILE") != nullptr;
-    static const Tap launcher[] = {{300,250}, {300,250}, {1040,1030}, {100,686}, {510,215}};
-    static const Tap player[] = {{1824,64}, {170,310}, {170,310}, {170,390}, {170,390}, {150,909}, {150,909}};
+    // Favourite, open search, type P, tap the result. On return, exit through System.
+    static const Tap launcher[] = {{1040,1002}, {330,76}, {1220,615}, {300,192},
+                                   {100,76}, {100,686}, {510,215}};
+    // Open and leave core options, pick the second thumbnail, save and load, then quit.
+    static const Tap player[] = {{1824,64}, {170,566}, {150,1008}, {1151,814},
+                                 {170,310}, {170,310}, {170,390}, {170,390}, {150,909}, {150,909}};
     static size_t i = 0;
     static bool release = false;
     static Uint64 at = SDL_GetTicks64() + 1300;
@@ -49,7 +53,9 @@ extern "C" int SDL_PollEvent(SDL_Event *e) {
 CPP
 "${CXX:-c++}" -std=c++20 -shared -fPIC $(pkg-config --cflags sdl2) "$tmp/taps.cpp" -o "$tmp/taps.so" -ldl
 PATH="$tmp/bin:$PATH" timeout 60 env LD_PRELOAD="$tmp/taps.so" "$app/romakase-a" --touch --windowed --size 1024x768
-test -s "$ROMAKASE_USERDATA/states/gba/Pad.state"
+test -s "$ROMAKASE_USERDATA/states/gba/Pad.state1"
+test ! -e "$ROMAKASE_USERDATA/states/gba/Pad.state"
+grep -q '"favorite": true' "$ROMAKASE_USERDATA/system/state.json"
 test -s "$ROMAKASE_USERDATA/states/gba/Pad.state.auto"
 grep -q '"play_count": 1' "$ROMAKASE_USERDATA/system/state.json"
 echo 'Touch launch, manual state, return and exit OK'

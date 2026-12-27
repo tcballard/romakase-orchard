@@ -228,6 +228,7 @@ GlRenderer::GlRenderer() {
 }
 
 GlRenderer::~GlRenderer() {
+    if (pad_tex_) glDeleteTextures(1, &pad_tex_);
     if (logo_tex_) glDeleteTextures(1, &logo_tex_);
     if (field_fbo_) glDeleteFramebuffers(1, &field_fbo_);
     if (field_tex_) glDeleteTextures(1, &field_tex_);

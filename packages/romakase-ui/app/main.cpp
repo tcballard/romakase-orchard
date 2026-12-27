@@ -521,6 +521,8 @@ int main(int argc, char** argv) {
                 if (SDL_HasEvent(SDL_QUIT)) break;
                 input.open_controllers();
                 input.flush();
+                // Rebuild touch targets even if the game never took window focus.
+                if (input.touch.enabled()) draw_frame([&] { ui.render(now_sec); });
                 audio.resume();
                 prev_ticks = SDL_GetPerformanceCounter();
                 continue;

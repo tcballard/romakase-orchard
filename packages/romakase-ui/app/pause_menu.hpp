@@ -63,7 +63,8 @@ public:
     void refresh_slot_preview();
     void set_volume(int percent) { volume_pct_ = percent; }
 
-    void touch(TouchGesture gesture, std::vector<Action>& actions) const;
+    void enable_touch(bool enabled) { touch_ui_ = enabled; }
+    void touch(TouchGesture gesture, std::vector<Action>& actions);
     void update(double dt_sec, const std::vector<Action>& actions, PauseMenuResult& out);
     void render(double now_sec);
 
@@ -145,6 +146,9 @@ private:
     float anim_ = 0.0f;
     Page page_ = Page::Main;
 
+    bool touch_ui_ = false;
+    struct TouchRow { float x, y, w, h; int index; };
+    std::vector<TouchRow> touch_rows_;
     std::vector<RowKind> rows_;
     int cursor_ = 0;
     int slot_ = 0;

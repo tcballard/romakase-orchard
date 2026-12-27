@@ -152,6 +152,8 @@ private:
     GLuint cell_lut_tex_ = 0;
     GLuint field_fbo_ = 0;
     GLuint field_tex_ = 0;
+    friend class TouchPad;
+    GLuint pad_tex_ = 0;
     GLuint logo_tex_ = 0;
     bool field_ready_ = false;
     float field_last_time_ = -100.0f;

@@ -41,7 +41,7 @@ The build runs the touch regression suite. The install test uses a temporary hom
 
 From `out/romakase-a`, run `./install.sh` as your regular user. It installs into `~/.local/share/romakase-a`, links `~/.local/bin/romakase-a` and adds Pad.gba to your GBA library if absent. The desktop entry offers actions for the pad test and controller mode. Run `~/.local/bin/romakase-a` to open the library.
 
-With a single profile the desktop opens the library by default. Tap a profile card if asked. On Game Boy Advance, tap Pad to select it, then tap its artwork or the selected row to play. In the game, tap **Menu**, tap **Quit to launcher** to focus it and tap again. In the library tap **Menu**, **System**, then **Quit launcher**. A first release focuses an unselected row. Activating a highlighted row uses the same checks as OK. Restart still requires confirmation.
+With a single profile the desktop opens the library by default. Tap a profile card if asked. Tap **Play** to start the selected game. In the game, tap **Menu**, tap **Quit to launcher** to focus it and tap again. In the library tap **Menu**, **System**, then **Quit launcher**. Restart still requires confirmation.
 
 ## On-screen controls
 
@@ -49,7 +49,10 @@ With a single profile the desktop opens the library by default. Tap a profile ca
 - Touch controls are on by default. Use **Hide** in a game to leave only **Pad** and **Menu** at the top. Tap **Pad** to restore the buttons. This choice lasts for that game session.
 - Launch with `--hidden` to start games with the pad hidden. Use `--controller` for no overlay anywhere, or `--touch` to enable it explicitly. These flags come first. You can also set `ROMAKASE_TOUCH=1`, `hidden` or `0`.
 - Slide between D-pad directions for diagonals. Hold direction with one finger and press A, B or a shoulder with another. Virtual Select and Start go straight to the game. Touch does not trigger physical controller shortcuts.
-- Swipe horizontally to change systems and vertically to move through games. Tapping the system art reveals the highlighted game. Tap the selected game cover to launch. Dragging cancels the tap. Main menu groups, settings rows, pause rows and profile cards accept taps. Swipe right to go back in the main and pause menus. Use the direction strip and OK for deeper pages, text entry, save slots, and as a fallback. Search and Star are the contextual X and Y actions. The pause strip has page keys and Play.
+- Swipe horizontally to change systems and vertically to move through games. Tap a title to select it, then its artwork, the selected row or **Play** to launch. Tap the heart to change favourites. A drag, a long hold or a second simultaneous finger cancels a tap.
+- Tap **Search**, type on the keyboard and tap a result or its preview to play. Tap **Close** to dismiss search. Menu groups, settings rows, profile cards, avatars, name keys, kids lists and PIN keys respond directly. Use **Back** to leave a page and **Library** to close the menu. Profile management lets you focus a different profile before switching or editing it.
+- In the pause menu, tap a slot thumbnail to select it. Tap **Save state** or **Load state** to focus that action, then tap the focused row to commit. A thumbnail alone never writes or loads a state. Swipe left or right on a focused state action to reach more slots. Tap **Resume** to continue. In core options, swipe vertically to move through the list, tap a row to cycle its value or swipe horizontally to adjust it.
+- The landscape controls use a reusable 576 × 384 RGBA texture (864 KiB before driver overhead). The player creates it on first use. The bezel follows the actual game viewport. Controller-only mode skips both.
 - The pad is digital and controls player one. Four-button systems use the RetroPad diamond. N64 analogue input, computer keyboards and external LÖVE or b2d games do not have a dedicated touch layout.
 
 ## Games and saves
@@ -122,7 +125,7 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy ROMAKASE_PLAY_HEADLESS=1 \
   ./romakase-a --test-pad --size 1024x768
 ```
 
-For the full-resolution software test on a native Linux development host with Mesa offscreen rendering, run `./omarchy-a/test-play.sh` from the repository root. It uses temporary data, renders 60 frames, saves and reloads a slot, and checks both PNG sizes. `./omarchy-a/test-journey.sh` uses a temporary SDL test shim, a clean home and simulated touches to exercise launch through exit. It requires GNU timeout, pkg-config, the C++ compiler and a working SDL2 offscreen backend. Run `./scripts/test-kids.sh` for launcher and profile regressions.
+For the full-resolution software test on a native Linux development host with Mesa offscreen rendering, run `./omarchy-a/test-play.sh` from the repository root. It uses temporary data, renders 60 frames, saves and reloads a slot, and checks both PNG sizes. `./omarchy-a/test-journey.sh` uses a temporary SDL test shim, a clean home and simulated touches to favourite Pad, search, launch, open core options, select the second slot, save, load and exit. It requires GNU timeout, pkg-config, the C++ compiler and a working SDL2 offscreen backend. Run `./scripts/test-kids.sh` for launcher and profile regressions.
 
 ## Hardware acceptance
 

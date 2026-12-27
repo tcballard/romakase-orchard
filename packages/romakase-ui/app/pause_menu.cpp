@@ -534,18 +534,50 @@ constexpr float kTop = 190.0f, kBottom = 958.0f;
 float row_pitch(size_t count) { return std::min(96.0f, (kBottom - kTop) / count); }
 }
 
-void PauseMenu::touch(TouchGesture t, std::vector<Action>& actions) const {
-    if (!actions.empty() || !open_ || anim_ < .95f) return;
-    if (t.kind == TouchGesture::SwipeRight) { actions.push_back(Action::Back); return; }
-    if (t.kind != TouchGesture::Tap || !on_left() || rows_.empty() || slide_ > .05f) return;
+void PauseMenu::touch(TouchGesture t, std::vector<Action>& actions) {
+    if (!touch_ui_ || !t.kind || !actions.empty() || !open_ || anim_ < .95f ||
+        (on_left() ? slide_ > .05f : slide_ < .95f)) return;
+    using G = TouchGesture;
+    if (t.kind == G::SwipeUp || t.kind == G::SwipeDown) {
+        actions.push_back(t.kind == G::SwipeUp ? Action::Down : Action::Up);
+        return;
+    }
+    if (t.kind != G::Tap) {
+        if (on_slots() || page_ == Page::CoreOptions)
+            actions.push_back(t.kind == G::SwipeLeft ? Action::Right : Action::Left);
+        else if (t.kind == G::SwipeRight) actions.push_back(Action::Back);
+        else if (on_left() && has_choices(rows_[cursor_])) actions.push_back(Action::Right);
+        return;
+    }
+    if (t.x < 0 || t.x >= renderer_.vw() || t.y < 0 || t.y >= GlRenderer::VH) return;
+    if (page_ != Page::Main && t.x >= 48 && t.x < 276 && t.y >= 962 && t.y < 1054) {
+        actions.push_back(Action::Back);
+        return;
+    }
+    for (const auto& row : touch_rows_) {
+        const float x = t.x + (on_left() ? (t.y-row.y-row.h/2)*GlRenderer::SLOPE : 0);
+        if (x < row.x || x >= row.x + row.w || t.y < row.y || t.y >= row.y + row.h) continue;
+        if (on_left()) {
+            restart_armed_ = false;
+            set_active_slot(row.index); // Selecting a thumbnail never loads or overwrites it.
+        } else {
+            if (page_ == Page::CoreOptions) opt_cursor_ = row.index;
+            else disc_cursor_ = row.index;
+            actions.push_back(Action::Accept);
+        }
+        return;
+    }
+    if (!on_left() || rows_.empty()) return;
     const float pitch = row_pitch(rows_.size());
     const float row = (t.y - kTop) / pitch;
-    if (t.x < 0 || t.x > geom().edge(t.y) || row < 0 || row >= rows_.size() ||
+    if (t.x > geom().edge(t.y) || row < 0 || row >= rows_.size() ||
         (row - int(row))*pitch > (pitch > 90 ? 78 : pitch - 6)) return;
-    // First tap focuses. A second tap performs save, load, restart or quit.
     const int delta = int(row) - cursor_;
-    if (!delta) actions.push_back(Action::Accept);
-    else actions.assign(std::abs(delta), delta < 0 ? Action::Up : Action::Down);
+    const auto kind = rows_[int(row)];
+    actions.assign(std::abs(delta), delta < 0 ? Action::Up : Action::Down);
+    // First tap selects the destination for potentially destructive actions.
+    if (delta && (kind == RowKind::SaveState || kind == RowKind::LoadState || kind == RowKind::Quit)) return;
+    actions.push_back(Action::Accept);
 }
 
 void PauseMenu::render_left(const Geom& g) {
@@ -620,6 +652,7 @@ void PauseMenu::render_slots(const Geom& g) {
         }
         const bool on = i == slot_;
         const float x = left + (i - first_slot_) * kPitch, cx = x + (kW + kLean) * 0.5f, cy = kTop + kH * 0.5f;
+        if (touch_ui_) touch_rows_.push_back({cx-kW/2,kTop,kW,kH,i});
         if (on || slot.info.exists) {
             const float grow = on ? 12.0f : 4.0f;
             renderer_.draw_parallelogram(slot.tex, slot.w, slot.h, cx, cy, kW + grow, kH + grow, 0.5f, 0.5f, 1, 1, 1, grow,
@@ -680,6 +713,7 @@ void PauseMenu::render_core_options_page(const Geom& g) {
         for (const auto& [v, l] : opt.values) {
             if (v == value) { value = l; break; }
         }
+        if (touch_ui_) touch_rows_.push_back({g.text_x(y)-30,y,g.text_right(y)-g.text_x(y)+30,pitch-4,i});
         const bool focused = i == opt_cursor_;
         draw_page_row(g, y, pitch - 4.0f, size, focused, opt.desc, focused ? "< " + value + " >" : value);
     }
@@ -698,6 +732,7 @@ void PauseMenu::render_discs_page(const Geom& g) {
     const int first = std::clamp(disc_cursor_ - visible / 2, 0, n - visible);
     float y = kPageTop;
     for (int i = first; i < first + visible; ++i, y += pitch) {
+        if (touch_ui_) touch_rows_.push_back({g.text_x(y)-30,y,g.text_right(y)-g.text_x(y)+30,pitch-4,i});
         const auto disc = static_cast<unsigned>(i);
         draw_page_row(g, y, pitch - 4.0f, size, i == disc_cursor_, core_.disc_label(disc), disc == core_.current_disc() ? "in the drive" : "");
     }
@@ -785,6 +820,7 @@ void PauseMenu::render_hints(const Geom& g) {
 
 void PauseMenu::render(double now_sec) {
     (void)now_sec;
+    touch_rows_.clear();
     if (anim_ <= 0.005f) return;
     const Scheme& sc = scheme();
     const Geom g = geom();
@@ -801,7 +837,12 @@ void PauseMenu::render(double now_sec) {
         else render_controls_page(g);
     }
     render_left(g);
-    render_hints(g);
+    if (!touch_ui_) render_hints(g);
+    else if (page_ != Page::Main) {
+        renderer_.draw_rect(48,962,228,92,sc.selection,18);
+        fonts_.draw_text(renderer_, FontWeight::Display, 48, "Back",
+                         162,1008,sc.bright_fg,TextAlign::Center);
+    }
 }
 
 } // namespace rk

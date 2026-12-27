@@ -229,6 +229,16 @@ private:
     void start_bt_toggle(const BtDevice& dev);
     void start_set_password(const std::string& current, const std::string& password);
     void start_apply_settings();
+    // Rebuild from the visible controls every frame. Only the top page can receive taps.
+    struct TapTarget {
+        float x, y, w, h;
+        std::function<Action()> action;
+    };
+    bool touch_ui_ = false;
+    std::vector<TapTarget> targets_;
+    void touch_button(float x, float y, float w, const char* text, Action action, bool primary = false);
+    void render_touch_actions();
+    Action touch_action(TouchGesture gesture);
     Action profile_touch(TouchGesture gesture);
     Action home_touch(TouchGesture gesture);
     Action menu_touch(TouchGesture gesture);
