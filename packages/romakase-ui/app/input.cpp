@@ -57,6 +57,7 @@ void InputManager::close_controllers() {
 }
 
 void InputManager::flush() {
+    touch.clear();
     SDL_PumpEvents();
     SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
     for (bool& b : dir_held_) b = false;
@@ -136,7 +137,9 @@ bool InputManager::poll(double now_seconds, std::vector<Action>& out_actions) {
     SDL_Event ev;
     constexpr int kDeadzone = 15000;
 
+    bool unused = false;
     while (SDL_PollEvent(&ev)) {
+        if (touch.handle(ev, now_seconds, unused)) { activity = true; continue; }
         switch (ev.type) {
             case SDL_QUIT:
                 out_actions.push_back(Action::Quit);

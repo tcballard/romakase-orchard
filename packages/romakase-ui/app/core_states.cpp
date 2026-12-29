@@ -144,7 +144,12 @@ bool CoreStates::write_file_atomic(const std::string& path, const void* data, si
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out) return false;
         if (size > 0) out.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
-        if (!out.good()) return false;
+        // A buffered write can fail only at close (for example, a full data volume).
+        out.close();
+        if (!out.good()) {
+            fs::remove(tmp, ec);
+            return false;
+        }
     }
     fs::rename(tmp, path, ec);
     return !ec;

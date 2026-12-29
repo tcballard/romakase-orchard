@@ -158,6 +158,8 @@ CoreInput::PadBtn CoreInput::parse_btn(const std::string& name) {
 
 void CoreInput::init(const PlayerConfig& cfg, bool analog_to_dpad) {
     shutdown();
+    touch.set_mode(TouchPad::Mode::Play);
+    touch.configure(cfg.system_id);
     analog_to_dpad_ = analog_to_dpad;
     swap_ab_menu_ = cfg.swap_ab_menu;
     menu_open_ = false;
@@ -242,6 +244,7 @@ void CoreInput::latch_mouse() {
 void CoreInput::set_menu_open(bool open) {
     if (menu_open_ == open) return;
     menu_open_ = open;
+    touch.set_mode(open ? TouchPad::Mode::Pause : TouchPad::Mode::Play);
     for (bool& b : menu_dir_held_) b = false;
     menu_active_dir_ = MenuDir::None;
     menu_axis_l_ = menu_axis_r_ = menu_axis_u_ = menu_axis_d_ = false;
@@ -340,6 +343,7 @@ void CoreInput::poll(double now_sec, HotkeyState& out_hk, std::vector<Action>& o
 
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
+        if (touch.handle(ev, now_sec, out_hk.menu_toggle)) continue;
         switch (ev.type) {
             case SDL_QUIT:
                 out_hk.quit = true;
@@ -685,6 +689,9 @@ void CoreInput::poll(double now_sec, HotkeyState& out_hk, std::vector<Action>& o
         }
     }
 
+    // The virtual pad has a dedicated Menu key. Its Select is always a game
+    // button, never the physical controller's hotkey modifier.
+    if (touch.enabled()) pad_bits_[0] |= touch.read_pad();
     enable_was_held_ = enable_held;
     p1_prev_mask_ = p1_raw_mask_;
 }

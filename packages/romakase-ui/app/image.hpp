@@ -57,6 +57,7 @@ public:
     // Cap pinned scene decode size on low-res screens (0 = full resolution).
     void set_max_scene_dim(int max_dim) { max_scene_dim_.store(max_dim, std::memory_order_relaxed); }
 
+    void allow_scene_eviction() { evict_scenes_ = true; }
     bool has_pending() const;
     void clear();
 
@@ -87,6 +88,7 @@ private:
     Texture upload(const std::string& path, const DecodedImage& img, bool nearest, bool pinned);
     void evict_if_needed();
 
+    bool evict_scenes_ = false;
     size_t max_bytes_;
     size_t current_bytes_ = 0;
     uint64_t tick_ = 0;

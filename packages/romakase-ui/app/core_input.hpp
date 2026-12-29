@@ -30,6 +30,7 @@ struct HotkeyState {
 
 class CoreInput {
 public:
+    TouchPad touch{TouchPad::Mode::Play};
     CoreInput() = default;
     ~CoreInput();
 

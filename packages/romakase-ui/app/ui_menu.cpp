@@ -40,6 +40,42 @@ RomakaseUi::MenuGeom RomakaseUi::menu_geom() const {
     return g;
 }
 
+Action RomakaseUi::menu_touch(TouchGesture t) {
+    if (menu_anim_ < .95f || (menu_slide_ > .05f && menu_slide_ < .95f)) return Action::None;
+    if (t.kind == TouchGesture::SwipeRight) return Action::Back;
+    if (t.kind == TouchGesture::SwipeLeft) return Action::Right;
+    if (t.kind == TouchGesture::SwipeUp) return Action::Down;
+    if (t.kind == TouchGesture::SwipeDown) return Action::Up;
+    if (t.kind != TouchGesture::Tap || t.y < 0 || t.y > 948) return Action::None;
+    const auto g = menu_geom();
+    if (t.x < g.edge(t.y)) {
+        if (!g.wide && menu_in_rows_) return Action::Back;
+        const float group = (t.y - kGroupTop) / kGroupPitch;
+        if (group < 0 || group >= menu_groups_.size() || (group - int(group))*kGroupPitch > kGroupH)
+            return Action::None;
+        menu_group_ = int(group);
+        menu_cursor_ = 0;
+        menu_in_rows_ = confirm_armed_ = false;
+        return Action::Accept;
+    }
+    if (on_schemes()) return Action::Right;
+    const auto size = row_size(g.wide);
+    const float row = (t.y - kRowTop) / size.pitch;
+    if (row < 0 || row >= menu_rows().size() || (row - int(row))*size.pitch > size.h ||
+        t.x < g.text_x(t.y) - 30 || t.x > g.text_right(t.y) + 30) return Action::None;
+    const bool already = menu_in_rows_ && menu_cursor_ == int(row);
+    if (!already) confirm_armed_ = false;
+    menu_cursor_ = int(row);
+    menu_in_rows_ = true;
+    const auto kind = menu_rows()[menu_cursor_];
+    if (already && kind < MenuRowKind::Wifi) {
+        const float width = fonts_.measure_width(FontWeight::Display, size.text, "< " + menu_row_value(kind) + " >");
+        const float left = g.text_right(kRowTop + int(row)*size.pitch + size.h/2) - width;
+        if (t.x >= left-16 && t.x < left+58) return Action::Left;
+    }
+    return Action::Accept;
+}
+
 void RomakaseUi::render_menu_groups(const MenuGeom& g) {
     const Scheme& sc = scheme();
     const float x = 64.0f + g.right - (g.wide ? 758.0f : std::min(758.0f, g.vw * 0.62f));
@@ -133,6 +169,8 @@ float RomakaseUi::draw_page_note(const MenuGeom& g, float y, const std::string& 
 void RomakaseUi::render_menu_rows(const MenuGeom& g) {
     const RowSize size = row_size(g.wide);
     const auto& rows = menu_rows();
+    if (touch_ui_ && menu_in_rows_ && !g.wide && menu_slide_ > .9f)
+        draw_page_title(g, menu_groups_[menu_group_].name);
     float y = kRowTop;
     for (int i = 0; i < static_cast<int>(rows.size()); ++i, y += size.pitch) {
         const MenuRowKind kind = rows[static_cast<size_t>(i)];
@@ -243,7 +281,13 @@ void RomakaseUi::render_kids_page(const MenuGeom& g) {
     };
     const RowSize size = row_size(g.wide);
     float y = kRowTop;
-    for (int i = 0; i < 4; ++i, y += size.pitch) draw_page_row(g, y, size.h, i == kids_cursor_, rows[i].label, rows[i].value);
+    for (int i = 0; i < 4; ++i, y += size.pitch) {
+        const float x = g.text_x(y)-30;
+        if (touch_ui_) targets_.push_back({x,y,g.text_right(y)-x,size.h,[this,i] {
+            kids_cursor_ = i; return Action::Accept;
+        }});
+        draw_page_row(g, y, size.h, i == kids_cursor_, rows[i].label, rows[i].value);
+    }
     y += 16.0f;
     y = draw_page_note(g, y, "The launcher shows only the games that you pick. Wi-Fi, uploads, remote access and updates are not in "
                              "the menu. The PIN opens this page again.");
@@ -269,6 +313,10 @@ void RomakaseUi::render_kids_games_page(const MenuGeom& g) {
     const int first = first_row(kids_pick_, n, visible);
     float y = kPageTop;
     for (int i = first; i < first + visible; ++i, y += kDensePitch) {
+        const float start = g.text_x(y)-30;
+        if (touch_ui_) targets_.push_back({start,y,g.text_right(y)-start,kDenseH,[this,i] {
+            kids_pick_ = i; return Action::Accept;
+        }});
         const KidsPick pick = kids_picks_[static_cast<size_t>(i)];
         const auto& lib = kids_library_[static_cast<size_t>(pick.sys)];
         const bool focused = i == kids_pick_;

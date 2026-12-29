@@ -144,7 +144,7 @@ void RomakaseUi::handle_profiles_action(Action act, double now_sec) {
         case Action::Right:
         case Action::Accept:
             if (ask) {
-                save_setting("ui", "", "pick_profile", asks_at_start() ? "0" : "");
+                save_setting("ui", "", "pick_profile", asks_at_start() ? "0" : (paths_.desktop ? "1" : ""));
                 audio_.play_sfx(SfxKind::Move);
                 break;
             }
@@ -192,6 +192,14 @@ void RomakaseUi::render_profiles_page(const MenuGeom& g) {
     draw_page_title(g, "Profiles");
     float y = 164.0f;
     const auto row = [&](int index, const std::string& label, const std::string& value) {
+        if (touch_ui_ && !profile_delete_) {
+            const float x = g.text_x(y)-100;
+            targets_.push_back({x,y,g.text_right(y)-x,66,[this,index] {
+                const bool focused = profile_cursor_ == index;
+                profile_cursor_ = index;
+                return focused || index >= int(profiles_.size()) ? Action::Accept : Action::None;
+            }});
+        }
         y = draw_page_row(g, y, 66.0f, index == profile_cursor_, label, value) + 8.0f;
     };
     for (size_t i = 0; i < profiles_.size(); ++i) {
@@ -232,7 +240,11 @@ bool RomakaseUi::profile_in_kids_mode(const std::string& id) const {
     return is_on(id == kMainProfile ? conf_.get("kids", "", "enabled") : conf_.get("profile", "", id + ".kids.enabled"));
 }
 
-bool RomakaseUi::asks_at_start() const { return conf_.get("ui", "", "pick_profile") != "0"; }
+bool RomakaseUi::asks_at_start() const {
+    const auto pref = conf_.get("ui", "", "pick_profile");
+    if (paths_.desktop && pref.empty() && profiles_.size() == 1) return false;
+    return pref != "0";
+}
 
 bool RomakaseUi::profile_needs_pin(const std::string& id) const {
     return kids_mode_ && !conf_.get("kids", "", "pin").empty() && id != profile_ && (id.empty() || !profile_in_kids_mode(id));
@@ -350,13 +362,12 @@ void RomakaseUi::draw_avatar(int avatar, float cx, float cy, float size) {
     renderer_.draw_texture(sheet.id, x, y, px, px, {1, 1, 1, 1}, u, v, u + w, v + h);
 }
 
-void RomakaseUi::render_picker() {
-    const Scheme& sc = scheme();
-    const float vw = renderer_.vw();
-    const int count = static_cast<int>(profiles_.size());
-    const int tiles = count + (profiles_.size() < kMaxProfiles ? 1 : 0);
+// Both drawing and input use the centred last row and the same card pitch.
+namespace {
+template<class Visit>
+void profile_cards(float vw, int tiles, Visit visit) {
     const int rows = tiles <= 4 ? 1 : 2, columns = rows == 1 ? tiles : (tiles + 1) / 2;
-    fonts_.draw_text(renderer_, FontWeight::Display, 135, "Who plays?", vw * 0.5f, 118.0f, sc.bright_fg, TextAlign::Center);
+
 
     const float card_h = rows == 1 ? 390.0f : 236.0f, row_pitch = rows == 1 ? 0.0f : 370.0f;
     const float pitch = std::min(rows == 1 ? 430.0f : 380.0f, (vw - 170.0f) / columns);
@@ -366,6 +377,31 @@ void RomakaseUi::render_picker() {
         const int row = i / columns, in_row = std::min(columns, tiles - row * columns);
         const float cx = vw * 0.5f + (static_cast<float>(i - row * columns) - (in_row - 1) * 0.5f) * pitch;
         const float cy = top + row * row_pitch;
+        visit(i, cx, cy, card_w, card_h, rows, pitch);
+    }
+}
+}
+
+Action RomakaseUi::profile_touch(TouchGesture t) {
+    if (t.kind != TouchGesture::Tap) return Action::None;
+    const int tiles = static_cast<int>(profiles_.size()) + (profiles_.size() < kMaxProfiles ? 1 : 0);
+    Action action = Action::None;
+    profile_cards(renderer_.vw(), tiles, [&](int i, float x, float y, float w, float h, int, float) {
+        if (std::abs(t.y - y) <= h / 2 && std::abs(t.x - x + (t.y - y)*GlRenderer::SLOPE) <= w / 2) {
+            profile_cursor_ = i;
+            action = Action::Accept; // choose_profile still checks the PIN
+        }
+    });
+    return action;
+}
+
+void RomakaseUi::render_picker() {
+    const Scheme& sc = scheme();
+    const float vw = renderer_.vw();
+    const int count = static_cast<int>(profiles_.size());
+    const int tiles = count + (profiles_.size() < kMaxProfiles ? 1 : 0);
+    fonts_.draw_text(renderer_, FontWeight::Display, 135, "Who plays?", vw * 0.5f, 118.0f, sc.bright_fg, TextAlign::Center);
+    profile_cards(vw, tiles, [&](int i, float cx, float cy, float card_w, float card_h, int rows, float pitch) {
         const bool on = i == profile_cursor_, add = i >= count;
         const float grow = on ? 24.0f : 0.0f;
         const Color fill = on ? sc.accent : sc.selection;
@@ -386,7 +422,7 @@ void RomakaseUi::render_picker() {
         if (rows == 1 && profile_needs_pin(add ? "" : profiles_[static_cast<size_t>(i)].id)) {
             fonts_.draw_text(renderer_, FontWeight::Display, 45, "PIN", cx, name_y + 62.0f, sc.accent, TextAlign::Center);
         }
-    }
+    });
 }
 
 void RomakaseUi::render_avatars() {
@@ -403,6 +439,8 @@ void RomakaseUi::render_avatars() {
     const float left = vw * 0.5f - (kAvatarColumns - 1) * 0.5f * pitch_x, top = 212.0f;
     static_assert(rows == 5);
     const auto place = [&](int i, float size) {
+        if (touch_ui_) targets_.push_back({left+(i%kAvatarColumns-.5f)*pitch_x, top+(i/kAvatarColumns-.5f)*pitch_y,
+            pitch_x,pitch_y,[this,i] { avatar_cursor_ = i; return Action::Accept; }});
         draw_avatar(i, left + (i % kAvatarColumns) * pitch_x, top + (i / kAvatarColumns) * pitch_y, size);
     };
     const float sx = left + (avatar_cursor_ % kAvatarColumns) * pitch_x, sy = top + (avatar_cursor_ / kAvatarColumns) * pitch_y;

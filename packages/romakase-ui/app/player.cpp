@@ -396,6 +396,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         double next_auto_try = 0.0;
 
         PauseMenu pause_menu(cfg, core, states, ui_renderer, fonts);
+        pause_menu.enable_touch(input.touch.enabled());
         VolumeOsd volume_osd;
         const Scheme& active_scheme = all_schemes()[static_cast<size_t>(find_scheme_index(cfg.scheme_id))];
 
@@ -432,6 +433,15 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
 
         // The Game Menu moves the picture of the game to its place beside the rows.
         auto present_game = [&](int dw, int dh) {
+            input.touch.resize(dw, dh);
+            if (input.touch.docked() && pause_menu.anim() <= .005f) {
+                // Keep the picture between the shoulders and above the D-pad.
+                // The normal scaler still handles aspect ratio and integer fit.
+                const int side = dh / 6;
+                const ViewportRect screen{side, dh / 54, dw - 2 * side, dh * 3 / 5};
+                video.present(dw, dh, frame_count, &screen, 0, active_scheme.bg);
+                return;
+            }
             const ViewportRect area = pause_menu.picture_area(dw, dh);
             video.present(dw, dh, frame_count, pause_menu.anim() > 0.005f ? &area : nullptr, pause_menu.picture_cover());
         };
@@ -443,12 +453,22 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             const bool need_volume = volume_osd.visible(now_sec);
             char time_left[8];
             const bool need_time = play_time_notice(time_left);
-            if (!need_menu && !need_toast && !need_badge && !need_volume && !need_time && !cfg.show_fps) return;
+            if (!input.touch.enabled() && !need_menu && !need_toast && !need_badge && !need_volume && !need_time && !cfg.show_fps) return;
             if (!ensure_ui()) return;
 
             ui_renderer.begin_overlay(dw, dh);
             fonts.set_dpi_scale(ui_renderer.dpi_scale());
 
+            if (input.touch.docked() && !need_menu) {
+                // Trace the actual scaled image, including integer scaling and narrow cores.
+                const auto vp = video.viewport();
+                const float s = 1080.f/dh;
+                if (vp.w > 0 && vp.h > 0) {
+                    const float x = vp.x*s, y = (dh-vp.y-vp.h)*s, w = vp.w*s, h = vp.h*s;
+                    ui_renderer.draw_rect_outline(x-16,y-16,w+32,h+32,16,mix(active_scheme.bg,Color{},.68f));
+                    ui_renderer.draw_rect(x-15,y+h+16,w+30,2,active_scheme.fg.with_alpha(.24f));
+                }
+            }
             if (cfg.show_fps && !pause_menu.is_open()) {
                 char fbuf[32];
                 std::snprintf(fbuf, sizeof(fbuf), "%.1f FPS", fps_smooth);
@@ -502,6 +522,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                                 TextAlign::Center);
             }
 
+            if (!need_menu) input.touch.draw(ui_renderer, fonts, active_scheme);
             volume_osd.render(ui_renderer, fonts, active_scheme, now_sec);
 
             ui_renderer.end_frame();
@@ -521,6 +542,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             } else {
                 show_toast(serr);
             }
+            return saved;
         };
 
         auto do_load_state = [&]() {
@@ -534,6 +556,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             } else {
                 show_toast(lerr);
             }
+            return loaded;
         };
 
         auto do_screenshot = [&](int dw, int dh) {
@@ -595,6 +618,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
 
             if (pause_menu.is_open()) {
                 PauseMenuResult res{};
+                pause_menu.touch(input.touch.take_gesture(), menu_actions);
                 pause_menu.update(dt_sec, menu_actions, res);
                 active_slot = pause_menu.active_slot();
 
@@ -771,6 +795,11 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
 
             // Automated test exit & capture hooks
             if (max_frames > 0 && static_cast<int>(frame_count) >= max_frames) {
+                if (const char* path = std::getenv("ROMAKASE_PLAY_HUD_SHOT")) {
+                    present_game(dw, dh);
+                    render_hud(dw, dh, false);
+                    video.save_screenshot(path, dw, dh);
+                }
                 if (!auto_shot.empty()) {
                     render_clean_frame_for_capture(dw, dh);
                     video.save_screenshot(auto_shot, dw, dh);
@@ -782,7 +811,11 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                         PauseMenuResult r{};
                         pause_menu.update(0.03, {action_named(name)}, r);
                         active_slot = pause_menu.active_slot();
-                        if (r.save_state) do_save_state(dw, dh);
+                        if (r.save_state && !do_save_state(dw, dh)) exit_code = 1;
+                        if (r.load_state) {
+                            if (!do_load_state()) exit_code = 1;
+                            else std::puts("romakase-play: loaded state");
+                        }
                     }
                     for (int i = 0; i < 30; ++i) {
                         PauseMenuResult r{};
@@ -792,6 +825,8 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                     ui_renderer.begin_overlay(dw, dh);
                     fonts.set_dpi_scale(ui_renderer.dpi_scale());
                     for (int i = 0; i < 6; ++i) pause_menu.render(now_sec); // each frame loads the picture of one slot
+                    input.set_menu_open(true);
+                    input.touch.draw(ui_renderer, fonts, active_scheme);
                     ui_renderer.end_frame();
                     video.save_screenshot(auto_menu_shot, dw, dh);
                 }

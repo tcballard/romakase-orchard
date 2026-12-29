@@ -1,5 +1,6 @@
 #pragma once
 
+#include "touch.hpp"
 #include <SDL2/SDL.h>
 #include <string>
 #include <unordered_map>
@@ -27,6 +28,7 @@ enum class Action {
 
 class InputManager {
 public:
+    TouchPad touch;
     InputManager();
     ~InputManager();
 

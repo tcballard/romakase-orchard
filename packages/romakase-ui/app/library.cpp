@@ -123,7 +123,8 @@ static void parse_gamelist_xml(const std::string& xml_path, std::unordered_map<s
 // Single-pass index of game art per system. The launcher shows art in a wide frame, so captures win over box art.
 // O(files) instead of O(games * 20 stat calls).
 static std::unordered_map<std::string, std::string> build_cover_index(
-    const std::string& media_dir, const std::string& sys_id) {
+    const std::string& media_dir, const std::string& sys_id,
+    std::unordered_map<std::string, std::string>& boxes) {
     static const char* kBuckets[] = {"screenshots", "titlescreens", "miximages", "fanart", "covers"};
     std::unordered_map<std::string, std::pair<int, std::string>> best;
     std::error_code ec;
@@ -148,6 +149,11 @@ static std::unordered_map<std::string, std::string> build_cover_index(
             if (er < 0) continue;
             int rank = b * 4 + er;
             std::string stem = p.stem().string();
+            if (b == 4) {
+                auto it = boxes.find(stem);
+                if (it == boxes.end() || er < ext_rank(to_lower(fs::path(it->second).extension().string())))
+                    boxes[stem] = p.string();
+            }
             auto it = best.find(stem);
             if (it == best.end() || rank < it->second.first) {
                 best[stem] = {rank, p.string()};
@@ -169,7 +175,9 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
 
     for (const auto& def : all_systems()) {
         const fs::path sys_dir = fs::path(paths.roms_dir) / def.id;
-        const fs::path card_dir = fs::path(paths.card_roms_dir) / def.id;
+        // A desktop installation has no second card. Never scan a system
+        // directory relative to the launcher's working directory.
+        const fs::path card_dir = paths.card_roms_dir.empty() ? fs::path{} : fs::path(paths.card_roms_dir) / def.id;
 
         std::unordered_set<std::string> allowed(def.extensions.begin(), def.extensions.end());
         std::vector<fs::path> raw_files;
@@ -178,6 +186,7 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
         // The play history and the saves use the name of the file. When both cards have the same name, the
         // library shows the file of the system card.
         for (const auto& dir : {sys_dir, card_dir}) {
+            if (dir.empty()) continue;
             std::vector<fs::path> found;
             bool has_cue_or_m3u = false;
             for (const auto& entry : fs::directory_iterator(dir, ec)) {
@@ -208,9 +217,21 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             }
         }
         parse_gamelist_xml((fs::path(paths.esde_gamelists_dir) / def.id / "gamelist.xml").string(), xml_meta);
-        parse_gamelist_xml((card_dir / "gamelist.xml").string(), xml_meta);
+        if (!card_dir.empty() && (!paths.desktop || def.id != "romakase")) {
+            parse_gamelist_xml((card_dir / "gamelist.xml").string(), xml_meta);
+        } else if (!card_dir.empty()) {
+            // Never apply the bundled kids flag to a user's same-named game.
+            std::unordered_map<std::string, XmlGameMeta> card_meta;
+            parse_gamelist_xml((card_dir / "gamelist.xml").string(), card_meta);
+            for (const auto& file : raw_files) {
+                if (file.parent_path() != card_dir) continue;
+                const auto name = file.filename().string();
+                if (auto i = card_meta.find(name); i != card_meta.end()) xml_meta[name] = std::move(i->second);
+            }
+        }
         parse_gamelist_xml((sys_dir / "gamelist.xml").string(), xml_meta);
-        auto cover_index = build_cover_index(paths.media_dir, def.id);
+        std::unordered_map<std::string, std::string> boxes;
+        auto cover_index = build_cover_index(paths.media_dir, def.id, boxes);
 
         SystemLibrary lib;
         lib.def = def;
@@ -249,6 +270,12 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             if (auto cit = cover_index.find(stem); cit != cover_index.end()) {
                 g.cover_path = cit->second;
             }
+            if (paths.desktop && def.id == "romakase" && !card_dir.empty() &&
+                p.parent_path() == card_dir && g.cover_path.empty()) {
+                auto shot = card_dir / "screenshots" / (stem + ".png");
+                if (fs::is_regular_file(shot, ec)) g.cover_path = shot.string();
+            }
+            if (auto box = boxes.find(stem); box != boxes.end()) g.box_path = box->second;
             lib.games.push_back(std::move(g));
         }
 
@@ -331,6 +358,7 @@ void InotifyWatcher::reset(const std::string& roms_dir, const std::string& card_
 
     const uint32_t mask = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE;
     for (const auto& dir : {roms_dir, card_roms_dir}) {
+        if (dir.empty()) continue;
         int root_wd = inotify_add_watch(fd_, dir.c_str(), mask);
         if (root_wd >= 0) watch_fds_.push_back(root_wd);
 

@@ -2,6 +2,7 @@
 
 #include "gl_api.hpp"
 #include "libretro.h"
+#include "types.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -58,7 +59,8 @@ public:
     // Renders the latest game frame to the default framebuffer (win_w x win_h).
     // `area` is a part of the window for the picture, from the top left corner. Without it, the picture gets the window.
     // With a `cover` of 1, the picture fills the area. The caller then draws over the parts outside of it.
-    void present(int win_w, int win_h, uint64_t frame_count, const ViewportRect* area = nullptr, float cover = 0.0f);
+    ViewportRect viewport() const { return last_gl_vp_; }
+    void present(int win_w, int win_h, uint64_t frame_count, const ViewportRect* area = nullptr, float cover = 0.0f, Color surround = {});
 
     // Screenshots & save-state thumbnails
     bool save_screenshot(const std::string& path, int win_w, int win_h) const;

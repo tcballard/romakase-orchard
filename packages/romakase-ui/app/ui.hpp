@@ -2,6 +2,7 @@
 
 #include "audio.hpp"
 #include "community.hpp"
+#include "cover_shelf.hpp"
 #include "config.hpp"
 #include "font.hpp"
 #include "gl_renderer.hpp"
@@ -62,7 +63,7 @@ public:
 
     bool update(double now_sec, double dt_sec, const std::vector<Action>& actions,
                 bool had_activity, int controller_count, LaunchRequest* out_launch,
-                const std::string& typed = {});
+                const std::string& typed = {}, TouchGesture gesture = {});
 
     // The home screen opens into the loading screen. The list moves away from the picture.
     static constexpr float kLoadingOpen = 0.36f; // seconds
@@ -229,6 +230,23 @@ private:
     void start_bt_toggle(const BtDevice& dev);
     void start_set_password(const std::string& current, const std::string& password);
     void start_apply_settings();
+    // Rebuild from the visible controls every frame. Only the top page can receive taps.
+    struct TapTarget {
+        float x, y, w, h;
+        std::function<Action()> action;
+    };
+    CoverShelf shelf_;
+    void render_shelf();
+    void preload_shelf();
+    Action shelf_gesture(TouchGesture t);
+    bool touch_ui_ = false;
+    std::vector<TapTarget> targets_;
+    void touch_button(float x, float y, float w, const char* text, Action action, bool primary = false);
+    void render_touch_actions();
+    Action touch_action(TouchGesture gesture);
+    Action profile_touch(TouchGesture gesture);
+    Action home_touch(TouchGesture gesture);
+    Action menu_touch(TouchGesture gesture);
     void handle_menu_action(Action act, double now_sec, bool& out_quit);
     void open_osk(OskPurpose purpose);
     size_t osk_limit() const;
@@ -494,6 +512,7 @@ private:
         bool from_search = false;
         bool game_menu = false; // LÖVE and b2d games have no Game Menu
         bool quit_hint = false;
+        bool touch = false;
         bool menu_button = false; // the M button of the H700 handhelds
     } loading_;
 

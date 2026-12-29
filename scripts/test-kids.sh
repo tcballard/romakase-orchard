@@ -457,6 +457,47 @@ int main(int, char** argv) {
     }
     fs::remove_all(second);
 
+    // An Omarchy desktop session skips the appliance setup and has no
+    // system management pages. The last group is just Quit launcher.
+    {
+        rk::Paths desktop = paths;
+        desktop.desktop = true;
+        desktop.conf_path = data / "desktop.conf";
+        desktop.state_path = data / "desktop.json";
+        desktop.roms_dir = data / "desktop-roms";
+        desktop.card_roms_dir.clear();
+        write(data / "desktop-roms/gba/Pad.gba", "x");
+        desktop.media_dir = data / "desktop-media";
+        write(data / "desktop-media/gba/screenshots/Pad.png", "screenshot");
+        write(data / "desktop-media/gba/covers/Pad.jpg", "box");
+        write(data / "desktop-media/gba/covers/Pad.webp", "preferred box");
+        auto indexed = rk::scan_library(desktop, rk::UserState{});
+        check("box art and screenshot can coexist", indexed.size() == 1 && indexed[0].games.size() == 1 &&
+              indexed[0].games[0].cover_path.ends_with("screenshots/Pad.png") &&
+              indexed[0].games[0].box_path.ends_with("covers/Pad.webp"));
+        Launcher l(desktop);
+        l.ui.open_picker();
+        check("desktop starts the only game on the first tap", l.press("a") == "gba/Pad.gba ");
+        auto tap = [&](float x, float y) {
+            for (int i = 0; i < 30; ++i) l.ui.update(l.now += .05, .05, {}, false, 1, nullptr);
+            l.last = {};
+            return l.ui.update(l.now += .05, .05, {}, true, 1, &l.last, "", {rk::TouchGesture::Tap, x, y});
+        };
+        l.ui.open_picker(true);
+        check("a profile card selects the player", tap(745, 500) && l.press("a") == "gba/Pad.gba ");
+        l.press("b");
+        check("system artwork reveals the highlighted game", tap(300, 200) && l.last.rom_path.empty());
+        check("cover tap starts the selected game", tap(300, 200) && l.last.rom_filename == "Pad.gba");
+        check("a blank row never launches", tap(1300, 400) && l.last.rom_path.empty());
+        check("selected row launches", tap(1300, 200) && l.last.rom_filename == "Pad.gba");
+        l.press("start");
+        check("menu occludes the cover", tap(300, 60) && l.last.rom_path.empty());
+        check("tap System then Quit", tap(125, 685) && !tap(1000, 215));
+        Launcher controller(desktop);
+        controller.press("start up a");
+        check("desktop quits straight from the System group", !controller.ui.update(controller.now + 0.05, 0.05, {Action::Accept}, true, 1, nullptr));
+    }
+
     write(paths.conf_path, "ui.welcome=done\n");
     {
         Launcher l(paths);
@@ -518,6 +559,27 @@ int main(int, char** argv) {
     char text[8];
     setenv(rk::kStopAt, std::to_string(rk::play_clock() + 42.5).c_str(), 1);
     check("the countdown shows the last minute", rk::play_time_notice(text) && std::string(text) == "0:42");
+
+    // The desktop collection must not label a same-named local game as safe.
+    {
+        rk::Paths p = paths;
+        p.desktop = true;
+        p.roms_dir = data / "own";
+        p.card_roms_dir = data / "bundle";
+        write(data / "own/romakase/hop.b2d", "local");
+        write(data / "bundle/romakase/hop.b2d", "packaged");
+        write(data / "bundle/romakase/screenshots/hop.png", "art");
+        write(data / "bundle/romakase/gamelist.xml",
+              "<gameList><game><path>./hop.b2d</path><name>Hop</name><kidgame>true</kidgame></game></gameList>");
+        auto lib = rk::scan_library(p, {});
+        check("own file wins and does not inherit an Originals kids flag or picture", lib.size() == 1 &&
+              lib[0].games.size() == 1 && !lib[0].games[0].kids && lib[0].games[0].cover_path.empty() &&
+              lib[0].games[0].path.starts_with(p.roms_dir) && rk::scan_library(p, {}, true).empty());
+        fs::remove(data / "own/romakase/hop.b2d");
+        lib = rk::scan_library(p, {}, true);
+        check("bundled originals have their own art and metadata", lib.size() == 1 && lib[0].games.size() == 1 &&
+              lib[0].games[0].title == "Hop" && lib[0].games[0].cover_path.ends_with("/screenshots/hop.png"));
+    }
 
     // The second card of a handheld.
     {
@@ -627,7 +689,7 @@ CPP
 
 read -ra flags < <(pkg-config --cflags --libs sdl2 freetype2 libwebp libpng libjpeg sndfile libcrypto)
 jobs=()
-for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,power_button,process,qr,system_update,ui,ui_community,ui_home,ui_menu,ui_profiles,volume_osd,webdrop_auth}.cpp; do
+for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,power_button,process,qr,system_update,ui,ui_community,ui_home,ui_menu,ui_shelf,ui_profiles,volume_osd,webdrop_auth}.cpp; do
   "${CXX:-g++}" -std=c++20 -O1 -Wall -Wextra -Wno-unused-parameter -I"$APP" "${flags[@]}" -c -o "$TMP/$(basename "$src" .cpp).o" "$src" &
   jobs+=($!)
 done

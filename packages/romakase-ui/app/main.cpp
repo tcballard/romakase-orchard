@@ -113,6 +113,18 @@ int main(int argc, char** argv) {
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
 
     rk::Paths paths;
+    paths.desktop = std::getenv("ROMAKASE_OMARCHY_A") != nullptr;
+    if (paths.desktop) {
+        paths.card_roms_dir.clear();
+        if (const char* data = std::getenv("ROMAKASE_USERDATA")) {
+            const std::string root(data);
+            paths.esde_gamelists_dir = root + "/system/es-de/gamelists";
+            paths.profiles_dir = root + "/profiles";
+            paths.schemes_dir = root + "/system/schemes";
+            paths.shaders_dir = root + "/system/shaders";
+            paths.community_dir = root + "/system/community";
+        }
+    }
     std::string scheme_override;
     std::string view_arg = "system";
     std::string screenshot_path;
@@ -236,11 +248,13 @@ int main(int argc, char** argv) {
             goto cleanup_sdl;
         }
 
-        rk::TextureCache textures(96 * 1024 * 1024);
+        rk::TextureCache textures((paths.desktop ? 48 : 96) * 1024 * 1024);
+        if (paths.desktop) textures.allow_scene_eviction();
         {
             int init_dw = req_w, init_dh = req_h;
             SDL_GL_GetDrawableSize(window, &init_dw, &init_dh);
             int max_dim = std::max(init_dw, init_dh);
+            if (paths.desktop) max_dim = std::min(max_dim, 1152);
             if (max_dim > 0 && max_dim < 1536) {
                 textures.set_max_scene_dim(std::max(640, max_dim));
             }
@@ -288,6 +302,7 @@ int main(int argc, char** argv) {
             int dw = req_w, dh = req_h;
             SDL_GL_GetDrawableSize(window, &dw, &dh);
             if (view_arg != "splash") {
+                renderer.begin_frame(dw, dh, ui.active_scheme().bg);
                 ui.preload_visible_sync();
                 // Settle initial animations.
                 std::vector<rk::Action> none;
@@ -301,7 +316,7 @@ int main(int argc, char** argv) {
                 ui.flush_state();
                 ui.preload_visible_sync();
                 for (int i = 0; i < 60; ++i) {
-                    ui.update(1.4, 0.05, none, false, 1, nullptr);
+                    ui.update(1.4, 0.05, none, false, paths.desktop ? input.controller_count() : 1, nullptr);
                 }
             }
             if (view_arg == "loading") {
@@ -313,7 +328,11 @@ int main(int argc, char** argv) {
             fonts.set_dpi_scale(renderer.dpi_scale());
             if (view_arg == "splash") draw_splash(renderer, ui.active_scheme(), 0.55f, 1);
             else if (view_arg == "loading") ui.render_loading(loading_at);
-            else ui.render(1.4);
+            else {
+                ui.render(1.4);
+                input.touch.resize(dw, dh);
+                input.touch.draw(renderer, fonts, ui.active_scheme());
+            }
             if (view_arg == "power") {
                 rk::PowerPrompt prompt;
                 prompt.open(true, false);
@@ -350,11 +369,12 @@ int main(int argc, char** argv) {
         const auto draw_frame = [&](const auto& paint) {
             int dw = 0, dh = 0;
             SDL_GL_GetDrawableSize(target, &dw, &dh);
+            input.touch.resize(dw, dh);
             renderer.begin_frame(dw, dh, ui.active_scheme().bg);
             fonts.set_dpi_scale(renderer.dpi_scale());
             textures.begin_frame();
             paint();
-            textures.end_frame(12);
+            textures.end_frame(paths.desktop ? 6 : 12);
             renderer.end_frame();
             SDL_GL_SwapWindow(target);
         };
@@ -453,7 +473,7 @@ int main(int argc, char** argv) {
 
             rk::LaunchRequest launch_req;
             running = ui.update(now_sec, dt_sec, actions, had_activity, input.controller_count(), &launch_req,
-                                input.typed());
+                                input.typed(), input.touch.take_gesture());
             if (!running) break;
 
             if (!launch_req.rom_path.empty()) {
@@ -502,6 +522,8 @@ int main(int argc, char** argv) {
                 if (SDL_HasEvent(SDL_QUIT)) break;
                 input.open_controllers();
                 input.flush();
+                // Rebuild touch targets even if the game never took window focus.
+                if (input.touch.enabled()) draw_frame([&] { ui.render(now_sec); });
                 audio.resume();
                 prev_ticks = SDL_GetPerformanceCounter();
                 continue;
@@ -511,6 +533,7 @@ int main(int argc, char** argv) {
 
             draw_frame([&] {
                 ui.render(now_sec);
+                if (!ui.is_screensaver_active()) input.touch.draw(renderer, fonts, ui.active_scheme());
                 prompt.render(renderer, fonts, ui.active_scheme());
                 if (!splash) return;
                 const float elapsed = startup + now_sec;
@@ -522,7 +545,7 @@ int main(int argc, char** argv) {
             if (!reported) {
                 report_menu();
                 // romakase-session sets this variable. On another computer, the power button stays as it is.
-                if (std::getenv("ROMAKASE_DISPLAY")) power.start(handheld);
+                if (!paths.desktop && std::getenv("ROMAKASE_DISPLAY")) power.start(handheld);
             }
             reported = true;
 

@@ -228,6 +228,7 @@ GlRenderer::GlRenderer() {
 }
 
 GlRenderer::~GlRenderer() {
+    if (pad_tex_) glDeleteTextures(1, &pad_tex_);
     if (logo_tex_) glDeleteTextures(1, &logo_tex_);
     if (field_fbo_) glDeleteFramebuffers(1, &field_fbo_);
     if (field_tex_) glDeleteTextures(1, &field_tex_);
@@ -503,9 +504,10 @@ bool GlRenderer::init(bool overlay_only) {
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(4 * sizeof(float)));
     glBindVertexArray(0);
 
-    if (!overlay_only) {
-        build_noise_and_field_resources();
+    if (!overlay_only) build_noise_and_field_resources();
 
+    // The touch overlay uses the small wordmark but never the animated field.
+    {
         // Stack one mask per ink.
         std::array<uint8_t, kLogoInks * kWordW * kLogoH> masks{};
         for (int y = 0; y < kLogoH; ++y) {
@@ -771,6 +773,13 @@ void GlRenderer::draw_rect(float x, float y, float w, float h, Color color, floa
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+// A linear fade costs a single untextured quad in the current batch.
+void GlRenderer::draw_fade(float x, float y, float w, float h, Color ink, float end_alpha, bool horizontal) {
+    draw_rect(x,y,w,h,ink);
+    const auto end = batch_verts_.size();
+    batch_verts_[end-1].a = batch_verts_[end-(horizontal ? 3 : 2)].a = to_u8(end_alpha);
+}
+
 void GlRenderer::draw_rect_outline(float x, float y, float w, float h, float b, Color color) {
     draw_rect(x, y, w, b, color);
     draw_rect(x, y + h - b, w, b, color);
@@ -912,6 +921,7 @@ void GlRenderer::draw_tiles(float x, float y, int count, float unit, float head,
     }
 }
 
+#ifndef RK_NATIVE_TOUCH
 bool GlRenderer::save_screenshot(const std::string& path) {
     flush_batch();
     glFinish();
@@ -920,5 +930,6 @@ bool GlRenderer::save_screenshot(const std::string& path) {
     glReadPixels(0, 0, win_w_, win_h_, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
     return write_png_rgba(path, win_w_, win_h_, rgba.data(), true);
 }
+#endif
 
 } // namespace rk

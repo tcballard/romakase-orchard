@@ -9,7 +9,10 @@ find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
+option(ROMAKASE_B2D_WINDOW "Build the SDL3 overlay for external b2d games" ON)
+if(ROMAKASE_B2D_WINDOW)
+    pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
+endif()
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(WEBP REQUIRED IMPORTED_TARGET libwebp)
 pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
@@ -35,6 +38,8 @@ add_executable(romakase-ui
     app/gl_renderer.cpp
     app/image.cpp
     app/input.cpp
+    app/touch.cpp
+    app/touch_draw.cpp
     app/launcher.cpp
     app/library.cpp
     app/libretro_core.cpp
@@ -50,6 +55,7 @@ add_executable(romakase-ui
     app/ui.cpp
     app/ui_community.cpp
     app/ui_home.cpp
+    app/ui_shelf.cpp
     app/ui_menu.cpp
     app/ui_profiles.cpp
     app/volume_osd.cpp
@@ -96,12 +102,43 @@ target_compile_options(love-window PRIVATE -Os -Wall -Wextra -Wpedantic -fno-exc
 target_link_options(love-window PRIVATE -Wl,--as-needed)
 target_link_libraries(love-window PRIVATE PkgConfig::SDL2 ${CMAKE_DL_LIBS})
 
-# The same for b2d games, which use SDL 3. See b2d_window.cpp.
-add_library(b2d-window MODULE app/b2d_window.cpp)
-set_target_properties(b2d-window PROPERTIES PREFIX "")
-target_compile_options(b2d-window PRIVATE -Os -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti -fno-threadsafe-statics)
-target_link_options(b2d-window PRIVATE -Wl,--as-needed)
-target_link_libraries(b2d-window PRIVATE PkgConfig::SDL3 ${CMAKE_DL_LIBS})
-
 install(TARGETS romakase-ui romakase-splash RUNTIME DESTINATION bin)
-install(TARGETS love-window b2d-window LIBRARY DESTINATION lib/romakase)
+install(TARGETS love-window LIBRARY DESTINATION lib/romakase)
+
+if(ROMAKASE_B2D_WINDOW)
+    # The same for b2d games, which use SDL 3. See b2d_window.cpp.
+    add_library(b2d-window MODULE app/b2d_window.cpp)
+    set_target_properties(b2d-window PROPERTIES PREFIX "")
+    target_compile_options(b2d-window PRIVATE -Os -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti -fno-threadsafe-statics)
+    target_link_options(b2d-window PRIVATE -Wl,--as-needed)
+    target_link_libraries(b2d-window PRIVATE PkgConfig::SDL3 ${CMAKE_DL_LIBS})
+    install(TARGETS b2d-window LIBRARY DESTINATION lib/romakase)
+endif()
+
+option(ROMAKASE_TOUCH_TESTS "Build SDL touch regression tests" OFF)
+if(ROMAKASE_TOUCH_TESTS)
+    enable_testing()
+    add_executable(touch-test tests/touch.cpp app/touch.cpp app/input.cpp app/core_input.cpp)
+    target_include_directories(touch-test PRIVATE app third_party)
+    target_link_libraries(touch-test PRIVATE PkgConfig::SDL2)
+    add_test(NAME touch COMMAND touch-test)
+endif()
+
+# Reuse the player renderer and input model inside each engine's existing window.
+# Default handheld packages keep their original small FPS/timer hooks.
+option(ROMAKASE_NATIVE_TOUCH "Add the touch deck to native games" OFF)
+if(ROMAKASE_NATIVE_TOUCH)
+    foreach(hook love-window b2d-window)
+        if(TARGET ${hook})
+            target_compile_definitions(${hook} PRIVATE RK_NATIVE_TOUCH)
+            target_include_directories(${hook} PRIVATE third_party)
+            target_sources(${hook} PRIVATE app/native_touch.cpp app/touch.cpp app/touch_draw.cpp
+                           app/gl_api.cpp app/gl_renderer.cpp app/font.cpp)
+            target_link_libraries(${hook} PRIVATE PkgConfig::FREETYPE)
+            target_link_options(${hook} PRIVATE -Wl,--no-undefined)
+        endif()
+    endforeach()
+    if(TARGET b2d-window)
+        target_compile_definitions(b2d-window PRIVATE RK_SDL3)
+    endif()
+endif()
