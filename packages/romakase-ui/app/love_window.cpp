@@ -46,8 +46,29 @@ int SDL_PollEvent(SDL_Event* event) {
     return 0;
 }
 
+#ifdef RK_NATIVE_TOUCH
+// LÖVE can request desktop fullscreen again after creating the window.
+int SDL_SetWindowFullscreen(SDL_Window* window, Uint32 flags) {
+    static auto next = reinterpret_cast<decltype(&SDL_SetWindowFullscreen)>(dlsym(RTLD_NEXT,"SDL_SetWindowFullscreen"));
+    if (flags && rk::native::compact()) {
+        SDL_DisplayMode mode{};
+        mode.w=640;
+        mode.h=480;
+        if (SDL_SetWindowDisplayMode(window,&mode)==0) flags=SDL_WINDOW_FULLSCREEN;
+    }
+    return next(window,flags);
+}
+#endif
+
 SDL_Window* SDL_CreateWindow(const char* title, int x, int y, int w, int h, Uint32 flags) {
     static const auto next = reinterpret_cast<decltype(&SDL_CreateWindow)>(dlsym(RTLD_NEXT, "SDL_CreateWindow"));
+#ifdef RK_NATIVE_TOUCH
+    if (rk::native::compact()) {
+        auto* win=next(title,x,y,640,480,flags & ~(SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_FULLSCREEN_DESKTOP));
+        if (win && (flags & SDL_WINDOW_FULLSCREEN)) SDL_SetWindowFullscreen(win,flags & SDL_WINDOW_FULLSCREEN_DESKTOP);
+        return win;
+    }
+#endif
     if (has_picture || flags & SDL_WINDOW_HIDDEN || !under_gamescope()) return next(title, x, y, w, h, flags);
     SDL_Window* window = next(title, x, y, w, h, flags | SDL_WINDOW_HIDDEN);
     if (window) {

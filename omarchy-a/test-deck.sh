@@ -14,6 +14,7 @@ for engine in love b2d; do
     read -ra libs <<<"$(pkg-config --cflags --libs "$sdl" glesv2)"
     "${CXX:-c++}" -std=c++20 "${flags[@]}" -Ipackages/romakase-ui/app omarchy-a/test-deck.cpp \
         "$app/$engine-window.so" "${libs[@]}" -o "$tmp/deck"
-    "$tmp/deck"
+    ROMAKASE_A8=0 "$tmp/deck"
+    ROMAKASE_A8=1 "$tmp/deck"
     echo "$engine deck OK"
 done

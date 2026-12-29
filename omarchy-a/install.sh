@@ -30,13 +30,18 @@ if [[ ! . -ef "$dest" ]]; then
     if [[ -f JPEG-NOTICE ]]; then install -m644 JPEG-NOTICE "$dest/"; fi
 fi
 games="${ROMAKASE_USERDATA:-$data/romakase}/roms/gba"
-mkdir -p "$games"
-if [[ ! -e "$games/Pad.gba" && ! -L "$games/Pad.gba" ]]; then
-    install -m644 Pad.gba "$games/Pad.gba"
+pad=1
+if [[ -f "$dest/originals/romakase/gamelist.xml" && ! -r "${ROMAKASE_CORE_DIR:-/usr/lib/libretro}/mgba_libretro.so" ]]; then
+    pad=0
+else
+    mkdir -p "$games"
+    if [[ ! -e "$games/Pad.gba" && ! -L "$games/Pad.gba" ]]; then
+        install -m644 Pad.gba "$games/Pad.gba"
+    fi
 fi
 ln -sfnT "$dest/romakase-a" "$link"
 install -m644 romakase.png "$data/icons/hicolor/256x256/apps/romakase-a.png"
-python3 - "$dest" "$data/applications" <<'PY'
+python3 - "$dest" "$data/applications" "$pad" <<'PY'
 import pathlib, sys
 path = sys.argv[1] + '/romakase-a'
 if '\n' in path or '\r' in path:
@@ -46,6 +51,7 @@ for char in ('\\', '"', '`', '$'):
 path = path.replace('\\', '\\\\').replace('%', '%%')
 def command(arg):
     return 'Exec="' + path + '" ' + arg
+show_pad = sys.argv[3] == '1'
 entry = f"""[Desktop Entry]
 Type=Application
 Name=Romakase
@@ -53,12 +59,15 @@ Icon=romakase-a
 Categories=Game;Emulator;
 Terminal=false
 {command('--touch')}
-Actions=PadTest;Controller;
-
+Actions={'PadTest;' if show_pad else ''}Controller;
+"""
+if show_pad:
+    entry += f"""
 [Desktop Action PadTest]
 Name=Test on-screen controls
 {command('--test-pad')}
-
+"""
+entry += f"""
 [Desktop Action Controller]
 Name=Use physical controller
 {command('--controller')}

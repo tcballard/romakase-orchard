@@ -2,7 +2,47 @@
 
 This is an experimental user-space port for an iPad mini 4 Wi-Fi (J96, A1538) already running Omarchy A. Launch it from the desktop and quit back to the desktop. Use the existing Orchard graphics, audio and input drivers. No flashing, repartitioning, boot changes, extra compositor or device services are involved. The upstream PC and H700 images are unsuitable for the iPad.
 
-## Fast path for the ARM64 archive
+## iPad mini 4 compatibility
+
+Read the [J96 hardware results](https://github.com/tcballard/romakase-orchard/blob/orchard/ipad-mini-4/docs/ipad-mini-4-results.md) before running the v0.0.1 release. Its original touch hooks have graphics problems on the tested A8. Use the updated hooks and wrapper from this branch. The 26 original games need no changes.
+
+The wrapper recognises the `apple,j96` device-tree entry. The game window uses SDL's emulated 640 × 480 fullscreen mode on Wayland. Omarchy keeps its existing output mode. LÖVE uses GLES and a 480 × 272 target. The b2d game process alone selects Mesa software rendering and defaults to GL 4.5 with a 384 × 216 target. A library check alone cannot verify that the software driver supports this context. Keep the default on J96. Other machines retain the normal profile. Set `ROMAKASE_A8=1` to test the compact profile on a development host.
+
+Download and verify the release on the host in a fresh directory. Transfer the inner tarball and its checksum via the existing Orchard connection.
+
+```sh
+gh release download v0.0.1 -R tcballard/romakase-orchard
+sha256sum -c Romakase-Originals-ARM64.zip.sha256 &&
+  unzip Romakase-Originals-ARM64.zip &&
+  sha256sum -c romakase-a-arm64.tar.gz.sha256
+```
+
+Run this from the Orchard checkout on a J96 that already has the build dependencies. Set `release` to the absolute directory containing the transferred files. The build directory keeps the original verified files separate from the updated app.
+
+```bash
+(
+  set -eu
+  : "${release:?Set release to the directory containing the ARM64 tarball}"
+  (cd "$release" && sha256sum -c romakase-a-arm64.tar.gz.sha256)
+  stage=$(mktemp -d "$HOME/romakase-stage.XXXXXXXX")
+  echo "$stage"
+  tar -xzf "$release/romakase-a-arm64.tar.gz" -C "$stage"
+  kit="$stage/romakase-a-arm64"
+  (cd "$kit" && sha256sum --quiet -c SHA256SUMS)
+  cmake -S packages/romakase-ui -B "$stage/build" -DCMAKE_BUILD_TYPE=MinSizeRel \
+    -DROMAKASE_NATIVE_TOUCH=ON -DROMAKASE_B2D_WINDOW=ON
+  cmake --build "$stage/build" -j1 --target love-window b2d-window
+  cp -R "$kit" "$stage/app"
+  install -m755 "$stage/build/"{love,b2d}-window.so omarchy-a/{romakase-a,install.sh} "$stage/app/"
+  install -m644 docs/omarchy-a.md "$stage/app/"
+  cd "$stage/app"
+  mv SHA256SUMS ../release-manifest
+  ROMAKASE_USERDATA="$stage/trial" ./romakase-a --check
+  ./install.sh
+)
+```
+
+## Fast path for an updated ARM64 archive
 
 Use the existing desktop as a normal user. Keep any cable that serves the root filesystem attached. Check that the tablet reports `aarch64`. The archive needs SDL2 (or sdl2-compat), the existing GLES stack, FreeType, WebP, PNG, libsndfile, libarchive, OpenSSL 3, zlib, libstdc++, Python 3 for installation and a separately installed mGBA libretro core for GBA only. See Originals below for the full kit. Check availability before changing packages. Never replace the Orchard Mesa stack to install this app.
 
@@ -36,7 +76,7 @@ ROMAKASE_USERDATA="$trial" ./romakase-a --touch
 - In landscape, the single-player button guide sits below the picture. The game may change actions between modes. Hold direction and a button together. **Start** generally pauses, **Hide** hides the pad, and **Pad** restores it. Tap **Exit** twice within two seconds for a normal game quit. The launcher stays available. These games use their own progress and score systems rather than emulator slots. Save locations follow the active profile.
 - To use a physical controller as player one, start in **Controller** mode. A previously connected controller can take the first slot. Support for shared controls varies by game. Local multiplayer, audio, Bluetooth, rotation, responsiveness and sustained play require physical testing.
 - The app reads originals/romakase as its second library. It does not copy games into your personal folders. Local cartridges take precedence on name collisions. Keep executable .b2d files from trusted sources only. Set ROMAKASE_ORIGINALS=0 to hide the collection. Removing the app leaves your separate user data in place.
-- At 2048 × 1536 with the touch deck, the games see a 960 × 540 drawable. This limits the main game target to about a sixth of the display pixels, but effects, offscreen canvases, the overlay and the compositor still cost time. The overlay copies that area to one reusable GPU texture (about 2 MiB), composites it above the controls and restores game GL state. It does not read frames back to the CPU. Profile this on the iPad before changing the resolution. Stop on missing dependencies or a graphics error and keep the existing OS and graphics stack intact.
+- Outside the compact profile, at 2048 × 1536 with the touch deck, the games see a 960 × 540 drawable. This limits the main game target to about a sixth of the display pixels, but effects, offscreen canvases, the overlay and the compositor still cost time. The overlay copies that area to one reusable GPU texture (about 2 MiB), composites it above the controls and restores game GL state. It does not read frames back to the CPU. Profile this on the iPad before changing the resolution. Stop on missing dependencies or a graphics error and keep the existing OS and graphics stack intact.
 
 ### Verify the touch overlay on the iPad
 
@@ -70,7 +110,7 @@ For native XPS testing, select --arch x86_64, use separate program and output di
 
 ## Build and test on the tablet
 
-Use an Arch Linux ARM desktop with the Orchard graphics stack. Hardware validation is pending. Keep the host cable attached for a host-served root filesystem. The repository contains source and a small original GBA input diagnostic. It does not include a prebuilt player or commercial games.
+Use an Arch Linux ARM desktop with the Orchard graphics stack. See the J96 hardware results above for the tested scope. Keep the host cable attached for a host-served root filesystem. The repository contains source and a small original GBA input diagnostic. It does not include a prebuilt player or commercial games.
 
 From the repository root, install missing dependencies for your distribution, then run the build as your normal user. If your distribution uses different package names, make sure pkg-config can find SDL2 and that the mGBA libretro core is present.
 
@@ -87,7 +127,7 @@ The build runs the touch regression suite. The install test uses a temporary hom
 
 ## Install for your user
 
-From `out/romakase-a`, run `./install.sh` as your regular user. It installs into `~/.local/share/romakase-a`, links `~/.local/bin/romakase-a` and adds Pad.gba to your GBA library if absent. The desktop entry offers actions for the pad test and controller mode. Run `~/.local/bin/romakase-a` to open the library.
+From `out/romakase-a`, run `./install.sh` as your regular user. It installs into `~/.local/share/romakase-a`, links `~/.local/bin/romakase-a` and adds Pad.gba to your GBA library if absent. With Originals installed and mGBA missing, the current installer omits the diagnostic and its desktop action. It keeps existing cartridges. The desktop entry offers actions for the pad test and controller mode. Run `~/.local/bin/romakase-a` to open the library.
 
 With a single profile the desktop opens the library by default. Tap a profile card if asked. Tap **Play** to start the selected game. In the game, tap **Menu**, tap **Quit to launcher** to focus it and tap again. In the library tap **Menu**, **System**, then **Quit launcher**. Restart still requires confirmation.
 

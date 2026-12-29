@@ -14,6 +14,10 @@ ln -s "$tmp/other-program" "$link"
 if "$app/install.sh" 2>/dev/null; then echo 'Replaced an unrelated link' >&2; exit 1; fi
 [[ $(readlink "$link") == "$tmp/other-program" ]]
 unlink "$link"
+# The installer only checks availability, never loads this stand-in.
+export ROMAKASE_CORE_DIR="$tmp/cores"
+mkdir "$ROMAKASE_CORE_DIR"
+touch "$ROMAKASE_CORE_DIR/mgba_libretro.so"
 
 "$app/install.sh"
 cmp "$ROMAKASE_USERDATA/roms/gba/Pad.gba" "$app/Pad.gba"
@@ -30,4 +34,13 @@ grep -qx progress "$ROMAKASE_USERDATA/saves/gba/Pad.sav"
 export ROMAKASE_CORE_DIR="$tmp/no-cores"
 if "$link" --test-pad 2>"$tmp/error"; then exit 1; fi
 grep -q libretro-mgba "$tmp/error"
+# An Originals-only install should not offer an unusable GBA diagnostic.
+export ROMAKASE_USERDATA="$tmp/originals-only"
+dest="$XDG_DATA_HOME/romakase-a"
+mkdir -p "$dest/originals/romakase"
+touch "$dest/originals/romakase/gamelist.xml"
+"$dest/install.sh"
+test ! -e "$ROMAKASE_USERDATA/roms/gba/Pad.gba"
+grep -qx 'Actions=Controller;' "$XDG_DATA_HOME/applications/romakase-a.desktop"
+if grep -q -- '--test-pad' "$XDG_DATA_HOME/applications/romakase-a.desktop"; then exit 1; fi
 echo 'Desktop installation OK'

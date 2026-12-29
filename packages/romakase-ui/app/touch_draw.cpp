@@ -111,6 +111,9 @@ void TouchPad::draw(GlRenderer& r, FontManager& fonts, const Scheme& sc) const {
             ink = sc.bg;
         }
         if (dir) arrow(r,x,y,*b.label,ink);
+        else if (r.dpi_scale()<.6f && std::string_view(b.label).size()>4)
+            fonts.draw_text(r,FontWeight::Bold,24,b.label,x,y+(active && docked() ? 5 : 0),
+                            ink,TextAlign::Center,b.w-10);
         else fonts.draw_text(r,FontWeight::Display,circle ? 86.f : 40.f,b.label,x,
                              y+(active && docked() ? 5 : 0),ink,TextAlign::Center,b.w-18);
     }

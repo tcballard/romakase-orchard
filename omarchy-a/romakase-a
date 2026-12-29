@@ -21,6 +21,15 @@ case "$ROMAKASE_TOUCH" in
 esac
 library=()
 if [[ -x $here/love-window.so && -x $here/b2d-window.so ]]; then
+    # Match the tablet, not every ARM or Zink desktop. Explicit options win.
+    if [[ -z ${ROMAKASE_A8+x} && -r /proc/device-tree/compatible ]] &&
+       grep -Fzxq apple,j96 /proc/device-tree/compatible; then
+        export ROMAKASE_A8=1
+    fi
+    if [[ ${ROMAKASE_A8:-0} == 1 ]]; then
+        export LOVE_GRAPHICS_USE_OPENGLES="${LOVE_GRAPHICS_USE_OPENGLES-1}"
+        export B2D_GL="${B2D_GL-45}"
+    fi
     export ROMAKASE_LOVE_WINDOW="$here/love-window.so" ROMAKASE_B2D_WINDOW="$here/b2d-window.so"
     if [[ -f $here/originals/romakase/gamelist.xml && ${ROMAKASE_ORIGINALS:-1} != 0 ]]; then
         library=(--card-roms "$here/originals")

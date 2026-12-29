@@ -10,6 +10,20 @@
 
 namespace rk::native {
 namespace {
+// This hook is loaded only in the game process, before SDL opens a
+// display. Keep the launcher and the desktop on their existing renderer.
+const bool a8 = [] {
+    const char* value = std::getenv("ROMAKASE_A8");
+    if (!value || std::strcmp(value,"1") != 0) return false;
+#ifdef RK_SDL3
+    // b2d needs gradient sampling that the J96 PowerVR driver rejects.
+    // Request Mesa's existing CPU path for b2d only. Forcing Zink here
+    // would require a software Vulkan device as well.
+    unsetenv("MESA_LOADER_DRIVER_OVERRIDE");
+    setenv("LIBGL_ALWAYS_SOFTWARE","1",1);
+#endif
+    return true;
+}();
 TouchPad pad(TouchPad::Mode::Play);
 SDL_Joystick* stick = nullptr;
 bool attach = true;
@@ -159,18 +173,24 @@ struct Overlay {
         pad.draw(r,fonts,sc);
         if (const char* text=std::getenv("ROMAKASE_GAME_HINT"); text && pad.docked()) {
             const float room=r.vw()-760;
-            fonts.draw_text(r,FontWeight::Display,fonts.fit_display(38,27,text,room),text,
-                            r.vw()/2,733,sc.fg,TextAlign::Center,room);
+            const bool small = r.dpi_scale() < .6f;
+            const auto face = small ? FontWeight::Medium : FontWeight::Display;
+            const float available = small ? r.vw()-580 : room;
+            float size = small ? 26.f : fonts.fit_display(38,27,text,room);
+            while (small && size>18 && fonts.measure_width(face,size,text)>available) size-=1;
+            fonts.draw_text(r,face,size,text,r.vw()/2,733,sc.fg,TextAlign::Center,available);
         }
         if (confirm > SDL_GetTicks()) {
             r.draw_rect(r.vw()/2-218,130,436,80,sc.bg,18);
-            fonts.draw_text(r,FontWeight::Display,42,"Tap Exit again to quit",r.vw()/2,170,
+            fonts.draw_text(r,FontWeight::Display,42,r.dpi_scale()<.6f ? "Tap Exit again" : "Tap Exit again to quit",r.vw()/2,170,
                             sc.bright_fg,TextAlign::Center,410);
         }
         r.end_frame();
     }
 };
 } // namespace
+
+bool compact() { return a8; }
 
 void pump() {
     if (!pad.enabled() || !attach || !SDL_WasInit(SDL_INIT_JOYSTICK)) return;
@@ -224,7 +244,14 @@ void event(const SDL_Event& e) {
 void pixels(int* w,int* h) {
     if (!w || !h || !pad.enabled() || *w<=0 || *h<=0) return;
     // Limit native fill rate independently of the desktop resolution.
-    if (*w>*h && *w>=960 && *h>=540) { *w=960; *h=540; }
+    if (a8 && *w>*h) {
+#ifdef RK_SDL3
+        if (*w>=384 && *h>=216) { *w=384; *h=216; }
+#else
+        // Match the pixel-art canvas without resampling the text.
+        if (*w>=480 && *h>=272) { *w=480; *h=272; }
+#endif
+    } else if (*w>*h && *w>=960 && *h>=540) { *w=960; *h=540; }
     frame_w=*w; frame_h=*h;
 }
 

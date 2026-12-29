@@ -68,6 +68,24 @@ bool SDL_PollEvent(SDL_Event* event) {
 SDL_Window* SDL_CreateWindow(const char* title, int w, int h, SDL_WindowFlags flags) {
     static const auto next = reinterpret_cast<decltype(&SDL_CreateWindow)>(dlsym(RTLD_NEXT, "SDL_CreateWindow"));
     if (std::getenv("ROMAKASE_DISPLAY") || std::getenv("ROMAKASE_OMARCHY_A")) flags |= SDL_WINDOW_FULLSCREEN;
+#ifdef RK_NATIVE_TOUCH
+    // SDL emulates this mode with the Wayland viewport. The physical
+    // output and the compositor scale remain unchanged.
+    if (rk::native::compact() && (flags & SDL_WINDOW_FULLSCREEN) && !(flags & SDL_WINDOW_HIDDEN)) {
+        SDL_DisplayMode mode{};
+        if (SDL_GetClosestFullscreenDisplayMode(SDL_GetPrimaryDisplay(),640,480,0,false,&mode)
+            && mode.w==640 && mode.h==480) {
+            auto* win = next(title,640,480,(flags & ~(SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                            SDL_WINDOW_FULLSCREEN)) | SDL_WINDOW_HIDDEN);
+            if (!win) return nullptr;
+            SDL_SetWindowFullscreenMode(win,&mode);
+            SDL_SetWindowFullscreen(win,true);
+            SDL_ShowWindow(win);
+            SDL_SyncWindow(win);
+            return win;
+        }
+    }
+#endif
     if (has_picture || flags & SDL_WINDOW_HIDDEN || !under_gamescope()) return next(title, w, h, flags);
     SDL_Window* window = next(title, w, h, flags | SDL_WINDOW_HIDDEN);
     if (window) {
